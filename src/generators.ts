@@ -219,7 +219,7 @@ export function renderClaudeMdBlock(mode: ProtectionMode): string {
 ${policyLine}
 
 - **For Contributors:** Please do not use Claude or Claude Code to generate commits or pull requests for this project. Use open-weight models or alternative coding assistants instead.
-- **Managed by:** [\`no-claude\`](https://github.com/aya71404/no-claude) (` +
+- **Managed by:** [\`no-claude\`](https://github.com/no-claude/guard) (` +
     `mode: \`${mode}\`` +
     `)
 ${MD_END}`;

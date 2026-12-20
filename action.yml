@@ -1,6 +1,6 @@
 name: 'No-Claude Repository Guard'
 description: 'Block or warn on Pull Requests containing Anthropic Claude / Claude Code attribution and verify repository shield integrity.'
-author: 'aya71404'
+author: 'no-claude'
 
 branding:
   icon: 'shield-off'

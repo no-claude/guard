@@ -132,7 +132,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: aya71404/no-claude@v1
+      - uses: no-claude/guard@v1
         with:
           mode: block            # 'block' (fail check) or 'warn' (annotate only)
           require-shield: 'true' # ensure .claude/settings.json & CLAUDE.md remain intact
