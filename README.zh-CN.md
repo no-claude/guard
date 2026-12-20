@@ -23,7 +23,7 @@
 在任意项目根目录运行交互式向导（自动识别语言生态、前端/文档框架、当前许可证和 Git 历史贡献者）：
 
 ```bash
-npx no-claude
+npx no-anthropic
 ```
 
 ### 一行命令非交互式执行
@@ -31,14 +31,14 @@ npx no-claude
 ```bash
 # 1. 温和模式（推荐）：完全保留原有的 MIT / Apache / GPL 真正开源协议不变，
 #    一键配好爬虫屏蔽、欧盟 TDM 声明、Claude Code 硬拦截、Edge WAF 规则与 PR 检查
-npx no-claude --mode soft --edge -y
+npx no-anthropic --mode soft --edge -y
 
 # 2. 硬核模式：切换为 MITNC-1.0 协议 + 自动修改 package.json / Cargo.toml / pyproject.toml
 #    + 全套技术层拦截（内置多贡献者与 GPL 安全预检！）
-npx no-claude --mode strict --author "Your Name" -y
+npx no-anthropic --mode strict --author "Your Name" -y
 
 # 3. GitHub 批量模式（杀手级功能）：交互式勾选名下几十个仓库，一键批量提 PR！
-npx no-claude batch
+npx no-anthropic batch
 ```
 
 ---
@@ -75,7 +75,7 @@ npx no-claude batch
 - **零凭据泄露**：通过临时 HTTP Header 传递 Token，绝不把 Token 写入 `.git/config` URL。
 
 ### 6. 无损回滚（`no-claude revert`）
-所有修改均采用受管区间标记（`<!-- no-claude:start -->`、`# >>> no-claude:start >>>`），随时运行 `npx no-claude revert` 即可干净卸载技术屏蔽块，100% 保留你原有的 `robots.txt`、`CLAUDE.md` 和 `README.md` 内容。
+所有修改均采用受管区间标记（`<!-- no-claude:start -->`、`# >>> no-claude:start >>>`），随时运行 `npx no-anthropic revert` 即可干净卸载技术屏蔽块，100% 保留你原有的 `robots.txt`、`CLAUDE.md` 和 `README.md` 内容。
 
 ---
 
@@ -83,7 +83,7 @@ npx no-claude batch
 
 - **本地配置“防君子不防小人”**：`.claude/settings.json` 与 `CLAUDE.md` 能有效拦截默认的 Claude Code 会话与遵守规范的贡献者，但公开仓库被克隆到本地后，用户可以从本地磁盘删除 `.claude/` 目录。
 - **爬虫强拦截建议上 WAF**：`robots.txt` 依赖爬虫自觉遵守（Anthropic 官方声明其爬虫遵守 `robots.txt`）；若你的文档站或自建代码托管站需要强制阻断，建议配合 `--edge` 生成的 Cloudflare WAF / Nginx 规则返回 HTTP `403`。
-- **为什么本工具自身采用 MIT 协议**：为了确保任何 GPL 项目和企业级 CI 流水线都能零阻碍地运行 `npx no-claude` 与 GitHub Action，本工具自身保持标准 [MIT License](./LICENSE)，同时使用自身的 **Soft Mode** 进行自举防护（Dogfooding）。
+- **为什么本工具自身采用 MIT 协议**：为了确保任何 GPL 项目和企业级 CI 流水线都能零阻碍地运行 `npx no-anthropic` 与 GitHub Action，本工具自身保持标准 [MIT License](./LICENSE)，同时使用自身的 **Soft Mode** 进行自举防护（Dogfooding）。
 
 ---
 

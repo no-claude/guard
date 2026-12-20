@@ -122,7 +122,7 @@ function parseArgs(argv: string[]): ParsedArgs {
 function printHelp(): void {
   printBanner(VERSION);
   console.log(`  ${c.bold('USAGE')}`);
-  console.log(`    $ npx no-claude [command] [options]`);
+  console.log(`    $ npx no-anthropic [command] [options]`);
   console.log('');
   console.log(`  ${c.bold('COMMANDS')}`);
   console.log(
@@ -194,10 +194,10 @@ function printHelp(): void {
   );
   console.log('');
   console.log(`  ${c.bold('EXAMPLES')}`);
-  console.log(`    $ npx no-claude`);
-  console.log(`    $ npx no-claude --mode soft --edge -y`);
-  console.log(`    $ npx no-claude --mode strict --author "Jane Doe" -y`);
-  console.log(`    $ npx no-claude batch --mode soft --dry-run`);
+  console.log(`    $ npx no-anthropic`);
+  console.log(`    $ npx no-anthropic --mode soft --edge -y`);
+  console.log(`    $ npx no-anthropic --mode strict --author "Jane Doe" -y`);
+  console.log(`    $ npx no-anthropic batch --mode soft --dry-run`);
   console.log('');
 }
 

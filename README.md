@@ -26,7 +26,7 @@ However, manually downloading a `LICENSE` file has two real problems:
 Run interactively inside any project (auto-detects your stack, web framework, license, and git contributors):
 
 ```bash
-npx no-claude
+npx no-anthropic
 ```
 
 ### One-Shot Non-Interactive Commands
@@ -34,14 +34,14 @@ npx no-claude
 ```bash
 # Soft Mode (Recommended): Keep your true OSI license (MIT/Apache/GPL) untouched,
 # while blocking Anthropic crawlers, EU TDM, Claude Code, and Claude-authored PRs
-npx no-claude --mode soft --edge -y
+npx no-anthropic --mode soft --edge -y
 
 # Strict Mode: Switch LICENSE + package manifests (npm/Cargo/Python/Composer) to MITNC-1.0
 # + apply all technical blocks (automatically runs contributor & GPL pre-flight safety checks!)
-npx no-claude --mode strict --author "Your Name" -y
+npx no-anthropic --mode strict --author "Your Name" -y
 
 # Multi-Repo Batch Mode: Interactively select from your GitHub repos & open PRs in bulk!
-npx no-claude batch
+npx no-anthropic batch
 ```
 
 ---
@@ -93,10 +93,10 @@ Have 30+ repositories on GitHub? Authenticate via GitHub CLI (`gh auth login`) o
 
 ```bash
 # Interactive multi-select picker across all your repositories:
-npx no-claude batch
+npx no-anthropic batch
 
 # Preview across an organization without opening PRs:
-npx no-claude batch --org my-org --mode strict --dry-run
+npx no-anthropic batch --org my-org --mode strict --dry-run
 ```
 
 - **Zero Token Leakage:** Passes credentials via ephemeral HTTP `Authorization` headers (`http.extraheader`) — tokens are never written to `.git/config` or remote URLs.
@@ -107,12 +107,12 @@ npx no-claude batch --org my-org --mode strict --dry-run
 ## CLI Commands Reference
 
 ```bash
-npx no-claude                     # Interactive setup wizard in current directory
-npx no-claude audit               # Run legal, contributor, and crawler readiness audit (--json supported)
-npx no-claude status              # Inspect which of the 8 protection layers are active
-npx no-claude check-pr            # Scan commits & PR metadata for Claude attribution trailers
-npx no-claude batch               # Bulk-protect multiple GitHub repositories via automated PRs
-npx no-claude revert              # Cleanly remove managed no-claude blocks without losing existing configs
+npx no-anthropic                     # Interactive setup wizard in current directory
+npx no-anthropic audit               # Run legal, contributor, and crawler readiness audit (--json supported)
+npx no-anthropic status              # Inspect which of the 8 protection layers are active
+npx no-anthropic check-pr            # Scan commits & PR metadata for Claude attribution trailers
+npx no-anthropic batch               # Bulk-protect multiple GitHub repositories via automated PRs
+npx no-anthropic revert              # Cleanly remove managed no-claude blocks without losing existing configs
 ```
 
 ---

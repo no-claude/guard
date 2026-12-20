@@ -241,7 +241,7 @@ export function buildBatchPrBody(params: {
 
   lines.push('');
   lines.push('---');
-  lines.push('*Generated via [`npx no-claude batch`](https://github.com/aya71404/no-claude)*');
+  lines.push('*Generated via [`npx no-anthropic batch`](https://github.com/aya71404/no-claude)*');
   return lines.join('\n');
 }
 

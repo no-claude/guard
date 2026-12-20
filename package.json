@@ -1,8 +1,9 @@
 {
-  "name": "no-claude",
+  "name": "no-anthropic",
   "version": "1.0.0",
   "description": "All-in-one open-source CLI & GitHub Action to block Anthropic Claude crawlers, Claude Code agents, and optionally adopt the MITNC-1.0 (MIT + NO CLAUDE) license with OSI/contributor safety checks.",
   "keywords": [
+    "no-anthropic",
     "no-claude",
     "declaude",
     "mitnc",
@@ -19,8 +20,8 @@
   ],
   "type": "module",
   "bin": {
-    "no-claude": "dist/cli.js",
-    "declaude-shield": "dist/cli.js"
+    "no-anthropic": "dist/cli.js",
+    "no-claude": "dist/cli.js"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
