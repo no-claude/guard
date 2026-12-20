@@ -13,8 +13,11 @@ import {
   RelicenseSafetyError,
   applyShield,
   checkPr,
+  isShieldEnabled,
   revertShield,
+  switchShield,
 } from './shield.js';
+import { readShieldState } from './state.js';
 import {
   fetchOwnedRepositories,
   fetchSpecificRepo,
@@ -22,6 +25,7 @@ import {
   resolveGithubToken,
 } from './batch.js';
 import { fetchAnthropicBotIps, formatIpBlockRules } from './ips.js';
+import { startMcpStdioServer } from './mcp.js';
 import {
   c,
   printBanner,
@@ -63,6 +67,7 @@ function parseArgs(argv: string[]): ParsedArgs {
     'contributing',
     'llms-txt',
     'block-mcp',
+    'purge',
     'json',
     'warn-only',
     'require-shield',
@@ -109,6 +114,9 @@ function parseArgs(argv: string[]): ParsedArgs {
   const knownCommands = new Set([
     'init',
     'apply',
+    'on',
+    'off',
+    'toggle',
     'audit',
     'status',
     'revert',
@@ -116,6 +124,7 @@ function parseArgs(argv: string[]): ParsedArgs {
     'check-pr',
     'batch',
     'sync-ips',
+    'mcp',
     'help',
   ]);
 
@@ -132,15 +141,26 @@ function printHelp(): void {
   console.log(`  ${c.bold('USAGE')}`);
   console.log(`    $ npx no-anthropic [command] [options]`);
   console.log('');
-  console.log(`  ${c.bold('COMMANDS')}`);
+  console.log(`  ${c.bold('ONE-CLICK SWITCH COMMANDS')}`);
   console.log(
-    `    ${c.cyan('init')}        Interactive or one-shot setup for a local repository ${c.dim('(default)')}`
+    `    ${c.green('on')}          Turn shield ON immediately (reuses remembered mode/options or defaults to soft)`
+  );
+  console.log(
+    `    ${c.red('off')}         Turn shield OFF cleanly (restores snapshotted LICENSE & manifests if Strict Mode was used)`
+  );
+  console.log(
+    `    ${c.cyan('toggle')}      Flip shield state in 1 command (ON -> OFF, or OFF -> ON)`
+  );
+  console.log('');
+  console.log(`  ${c.bold('ALL COMMANDS')}`);
+  console.log(
+    `    ${c.cyan('init')}        Interactive wizard or one-shot setup for a local repository ${c.dim('(default)')}`
   );
   console.log(
     `    ${c.cyan('audit')}       Pre-flight check: license, OSI/GPL risks, git contributors & exposure`
   );
   console.log(
-    `    ${c.cyan('status')}      Show all active protection layers in the current repository`
+    `    ${c.cyan('status')}      Show switch state (ON/OFF) and all 12 protection layers`
   );
   console.log(
     `    ${c.cyan('batch')}       Select multiple GitHub repos and open/update shield PRs in bulk`
@@ -152,21 +172,21 @@ function printHelp(): void {
     `    ${c.cyan('check-pr')}    Scan git commits, PR metadata, & MCP configs for Claude attribution`
   );
   console.log(
-    `    ${c.cyan('revert')}      Cleanly remove no-claude technical blocks & badges`
+    `    ${c.cyan('mcp')}         Start zero-dependency stdio MCP server for Cursor/Codex/Gemini/Antigravity/Cline`
+  );
+  console.log(
+    `    ${c.cyan('revert')}      Alias for off (--purge removes saved .no-claude/state.json)`
   );
   console.log('');
-  console.log(`  ${c.bold('KEY OPTIONS (init / batch)')}`);
+  console.log(`  ${c.bold('KEY OPTIONS')}`);
   console.log(
     `    ${c.yellow('--mode <soft|strict>')}     ${c.bold('soft')}: keep OSI open-source license, block crawlers & Claude Code`
   );
   console.log(
-    `                             ${c.bold('strict')}: switch LICENSE, workspaces & HF cards to MITNC-1.0 + full block`
+    `                             ${c.bold('strict')}: snapshot & switch LICENSE, workspaces, & HF cards to MITNC-1.0`
   );
   console.log(
     `    ${c.yellow('--author "<name>"')}        Copyright holder for MITNC-1.0 (auto-detected by default)`
-  );
-  console.log(
-    `    ${c.yellow('--year <YYYY>')}            Copyright year for MITNC-1.0 (auto-detected by default)`
   );
   console.log(
     `    ${c.yellow('--crawlers <all|training-only>')}  Block all Anthropic bots (default) or AI training only`
@@ -175,55 +195,27 @@ function printHelp(): void {
     `    ${c.yellow('--ci-mode <block|warn|off>')}      Configure GitHub Action PR guard (default: block)`
   );
   console.log(
-    `    ${c.yellow('--edge')}                   Generate Cloudflare WAF / Nginx / Apache / Vercel block rules`
+    `    ${c.yellow('--edge / --contributing / --llms-txt')}  Enable additional protection files`
   );
   console.log(
-    `    ${c.yellow('--contributing')}           Create/update CONTRIBUTING.md with anti-Claude PR policy`
+    `    ${c.yellow('--purge')}                  With off/revert: also delete .no-claude/state.json`
   );
   console.log(
-    `    ${c.yellow('--llms-txt')}               Create/update llms.txt with Anthropic/Claude opt-out`
+    `    ${c.yellow('--json')}                   Machine-readable JSON output for agents & scripts`
   );
   console.log(
-    `    ${c.yellow('--force-relicense')}        Override multi-contributor / GPL safety block in strict mode`
-  );
-  console.log(
-    `    ${c.yellow('--dry-run')}                Preview changes without modifying files or opening PRs`
-  );
-  console.log(
-    `    ${c.yellow('-y, --yes')}                Run non-interactively with defaults`
+    `    ${c.yellow('--dry-run')}                Preview changes without modifying files`
   );
   console.log(
     `    ${c.yellow('--dir <path>')}             Target repository directory (default: current directory)`
   );
   console.log('');
-  console.log(`  ${c.bold('SYNC-IPS OPTIONS')}`);
-  console.log(
-    `    ${c.yellow('--format <nginx|cloudflare|caddy|apache|iptables|plain|json>')}  Output rule format`
-  );
-  console.log(
-    `    ${c.yellow('--out <filepath>')}         Write generated IP rules directly to a file`
-  );
-  console.log('');
-  console.log(`  ${c.bold('BATCH OPTIONS')}`);
-  console.log(
-    `    ${c.yellow('--org <org>')}              List repositories from a GitHub organization`
-  );
-  console.log(
-    `    ${c.yellow('--repos <a/b,c/d>')}        Target specific repositories non-interactively`
-  );
-  console.log(
-    `    ${c.yellow('--filter <substring>')}     Filter repository list by name`
-  );
-  console.log(
-    `    ${c.yellow('--token <pat>')}            GitHub token (defaults to GITHUB_TOKEN or \`gh auth token\`)`
-  );
-  console.log('');
   console.log(`  ${c.bold('EXAMPLES')}`);
-  console.log(`    $ npx no-anthropic`);
-  console.log(`    $ npx no-anthropic --mode soft --edge --contributing -y`);
-  console.log(`    $ npx no-anthropic --mode strict --author "Jane Doe" -y`);
-  console.log(`    $ npx no-anthropic sync-ips --format nginx --out /etc/nginx/conf.d/block-anthropic.conf`);
-  console.log(`    $ npx no-anthropic batch --mode soft --dry-run`);
+  console.log(`    $ npx no-anthropic on --mode soft`);
+  console.log(`    $ npx no-anthropic toggle`);
+  console.log(`    $ npx no-anthropic off`);
+  console.log(`    $ npx no-anthropic mcp`);
+  console.log(`    $ npx no-anthropic sync-ips --format nginx`);
   console.log('');
 }
 
@@ -276,7 +268,9 @@ function printAuditSummary(audit: RepoAuditReport): void {
   console.log('');
 }
 
-function printStatusChecklist(audit: RepoAuditReport): void {
+function printStatusChecklist(rootDir: string, audit: RepoAuditReport): void {
+  const enabled = isShieldEnabled(rootDir);
+  const state = readShieldState(rootDir);
   const L = audit.activeLayers;
   const row = (active: boolean, title: string, detail: string) => {
     const icon = active ? c.green('✔') : c.gray('○');
@@ -284,6 +278,16 @@ function printStatusChecklist(audit: RepoAuditReport): void {
     console.log(`    ${icon} ${name} ${c.dim(`— ${detail}`)}`);
   };
 
+  console.log(
+    `  ${c.bold('Shield Switch State:')} ${
+      enabled ? c.green('● ON') : c.gray('○ OFF')
+    }${
+      state?.options.mode
+        ? c.dim(`  (saved mode: ${state.options.mode}${Object.keys(state.backup || {}).length ? ', pre-MITNC backup ready' : ''})`)
+        : ''
+    }`
+  );
+  console.log('');
   console.log(`  ${c.bold('Active No-Claude Shield Layers')}`);
   row(
     L.claudeSettings,
@@ -350,19 +354,116 @@ function printStatusChecklist(audit: RepoAuditReport): void {
   console.log('');
 }
 
+async function runSwitchCommand(
+  action: 'on' | 'off' | 'toggle',
+  flags: Record<string, string | boolean>
+): Promise<void> {
+  const rootDir = path.resolve(
+    typeof flags.dir === 'string' ? flags.dir : process.cwd()
+  );
+  const dryRun = Boolean(flags['dry-run']);
+
+  let modeOverride: ProtectionMode | undefined;
+  if (typeof flags.mode === 'string') {
+    if (flags.mode !== 'soft' && flags.mode !== 'strict') {
+      throw new Error(`Invalid --mode "${flags.mode}". Expected "soft" or "strict".`);
+    }
+    modeOverride = flags.mode;
+  }
+
+  const res = switchShield(rootDir, action, {
+    mode: modeOverride,
+    author: typeof flags.author === 'string' ? flags.author : undefined,
+    year: typeof flags.year === 'string' ? flags.year : undefined,
+    crawlerScope:
+      flags.crawlers === 'training-only'
+        ? 'training-only'
+        : flags.crawlers === 'all'
+          ? 'all'
+          : undefined,
+    ciGuard:
+      flags['ci-mode'] === 'warn'
+        ? 'warn'
+        : flags['ci-mode'] === 'off'
+          ? 'off'
+          : flags['ci-mode'] === 'block'
+            ? 'block'
+            : undefined,
+    claudeCodeBlock: flags['no-claude-code'] ? false : undefined,
+    claudeIgnore: flags['no-claudeignore'] ? false : undefined,
+    robotsBlock: flags['no-robots'] ? false : undefined,
+    tdmRep: flags['no-tdm'] ? false : undefined,
+    llmsTxt: flags['llms-txt'] ? true : undefined,
+    contributing: flags.contributing ? true : undefined,
+    edgeSnippets: flags.edge ? true : flags['no-edge'] ? false : undefined,
+    readmeBadge: flags['no-badge'] ? false : undefined,
+    forceRelicense: flags['force-relicense'] ? true : undefined,
+    purgeState: Boolean(flags.purge),
+    dryRun,
+  });
+
+  if (flags.json) {
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+
+  printBanner(VERSION);
+  if (res.action === 'turned-on') {
+    console.log(
+      `  ${dryRun ? c.yellow('DRY RUN') : c.green('● SHIELD ON')} — Mode: ${c.bold(
+        (res.modeApplied || 'soft').toUpperCase()
+      )}`
+    );
+  } else {
+    console.log(
+      `  ${dryRun ? c.yellow('DRY RUN') : c.gray('○ SHIELD OFF')}${
+        res.restoredLicense
+          ? c.green(' (Original LICENSE & manifests restored from snapshot!)')
+          : ''
+      }`
+    );
+  }
+  console.log('');
+
+  for (const ch of res.changes) {
+    const badge =
+      ch.action === 'created'
+        ? c.green(' + created  ')
+        : ch.action === 'updated'
+          ? c.cyan(' ~ updated  ')
+          : ch.action === 'deleted'
+            ? c.red(' - deleted  ')
+            : c.gray(' = unchanged');
+    console.log(`  ${badge} ${c.bold(ch.relativePath)} ${c.dim(`— ${ch.summary}`)}`);
+  }
+
+  for (const w of [...res.warnings, ...res.notes]) {
+    console.log('');
+    console.log(`  ${c.yellow('ℹ')} ${c.dim(w)}`);
+  }
+
+  console.log('');
+  console.log(
+    `  ${c.dim('Switch anytime with: `npx no-anthropic toggle` / `on` / `off`')}`
+  );
+  console.log('');
+}
+
 async function runInitCommand(flags: Record<string, string | boolean>): Promise<void> {
   const rootDir = path.resolve(
     typeof flags.dir === 'string' ? flags.dir : process.cwd()
   );
   const dryRun = Boolean(flags['dry-run']);
   const nonInteractive =
-    Boolean(flags.yes || flags.y) ||
+    Boolean(flags.yes || flags.y || flags.json) ||
     typeof flags.mode === 'string' ||
     !process.stdin.isTTY;
 
-  printBanner(VERSION);
   const audit = auditRepository(rootDir);
-  printAuditSummary(audit);
+  if (!flags.json) {
+    printBanner(VERSION);
+    printAuditSummary(audit);
+  }
 
   let mode: ProtectionMode = audit.config?.mode || 'soft';
   let author =
@@ -411,7 +512,7 @@ async function runInitCommand(flags: Record<string, string | boolean>): Promise<
           label: `Strict Mode — Switch to MIT + NO CLAUDE License (MITNC-1.0)${
             hasHighRelicenseRisk ? ' [⚠️ Legal Warning Detected]' : ''
           }`,
-          hint: 'Rewrites LICENSE, monorepo manifests, & Hugging Face cards to MITNC-1.0 + full technical block.',
+          hint: 'Snapshots original LICENSE & rewrites monorepo manifests / HF cards to MITNC-1.0 + full block.',
         },
       ],
       0
@@ -524,7 +625,6 @@ async function runInitCommand(flags: Record<string, string | boolean>): Promise<
     }
   }
 
-  console.log('');
   const result = applyShield({
     rootDir,
     mode,
@@ -544,6 +644,12 @@ async function runInitCommand(flags: Record<string, string | boolean>): Promise<
     dryRun,
   });
 
+  if (flags.json) {
+    console.log(JSON.stringify(result, null, 2));
+    return;
+  }
+
+  console.log('');
   const heading = dryRun
     ? `${c.yellow('DRY RUN PREVIEW')} — Mode: ${c.bold(result.modeApplied.toUpperCase())}`
     : `${c.green('SHIELD APPLIED')} — Mode: ${c.bold(result.modeApplied.toUpperCase())}`;
@@ -572,12 +678,7 @@ async function runInitCommand(flags: Record<string, string | boolean>): Promise<
   console.log('');
   console.log(
     `  ${c.dim(
-      'Tip: Run `npx no-anthropic sync-ips --format nginx` (or cloudflare/caddy/iptables) to generate'
-    )}`
-  );
-  console.log(
-    `  ${c.dim(
-      'network-layer IP blocks from Anthropic\'s official published CIDR list (https://claude.com/crawling/bots.json).'
+      'Tip: Toggle anytime with `npx no-anthropic off` / `on` / `toggle`, or run `npx no-anthropic mcp` for agent tools.'
     )}`
   );
   console.log('');
@@ -609,7 +710,7 @@ async function runAuditCommand(flags: Record<string, string | boolean>): Promise
     console.log(`                ${c.dim(risk.message)}`);
   }
   console.log('');
-  printStatusChecklist(audit);
+  printStatusChecklist(rootDir, audit);
 }
 
 async function runStatusCommand(flags: Record<string, string | boolean>): Promise<void> {
@@ -617,12 +718,26 @@ async function runStatusCommand(flags: Record<string, string | boolean>): Promis
     typeof flags.dir === 'string' ? flags.dir : process.cwd()
   );
   const audit = auditRepository(rootDir);
+  const state = readShieldState(rootDir);
   if (flags.json) {
-    console.log(JSON.stringify(audit.activeLayers, null, 2));
+    console.log(
+      JSON.stringify(
+        {
+          enabled: isShieldEnabled(rootDir),
+          savedMode: state?.options.mode || null,
+          hasLicenseBackup: Boolean(
+            state?.backup && Object.keys(state.backup).length > 0
+          ),
+          activeLayers: audit.activeLayers,
+        },
+        null,
+        2
+      )
+    );
     return;
   }
   printBanner(VERSION);
-  printStatusChecklist(audit);
+  printStatusChecklist(rootDir, audit);
 }
 
 async function runRevertCommand(flags: Record<string, string | boolean>): Promise<void> {
@@ -631,22 +746,33 @@ async function runRevertCommand(flags: Record<string, string | boolean>): Promis
   );
   const dryRun = Boolean(flags['dry-run']);
 
-  printBanner(VERSION);
-  const { changes, notes } = revertShield(rootDir, dryRun);
+  const res = revertShield(rootDir, {
+    dryRun,
+    restoreBackup: true,
+    purgeState: Boolean(flags.purge),
+  });
 
-  if (changes.length === 0) {
+  if (flags.json) {
+    console.log(JSON.stringify(res, null, 2));
+    return;
+  }
+
+  printBanner(VERSION);
+  if (res.changes.length === 0) {
     console.log(`  ${c.dim('No managed no-claude blocks found to revert.')}`);
   } else {
     console.log(
-      `  ${dryRun ? c.yellow('DRY RUN REVERT') : c.green('REVERT COMPLETE')}`
+      `  ${dryRun ? c.yellow('DRY RUN REVERT') : c.green('REVERT COMPLETE')}${
+        res.restoredLicense ? c.green(' (Original LICENSE restored)') : ''
+      }`
     );
-    for (const ch of changes) {
+    for (const ch of res.changes) {
       const tag = ch.action === 'deleted' ? c.red(' - deleted') : c.cyan(' ~ cleaned');
       console.log(`  ${tag}  ${c.bold(ch.relativePath)} ${c.dim(`— ${ch.summary}`)}`);
     }
   }
 
-  for (const note of notes) {
+  for (const note of res.notes) {
     console.log('');
     console.log(`  ${c.yellow('!')} ${note}`);
   }
@@ -712,7 +838,11 @@ async function runSyncIpsCommand(flags: Record<string, string | boolean>): Promi
     'json',
   ];
   const rawFormat =
-    typeof flags.format === 'string' ? flags.format.toLowerCase() : 'nginx';
+    typeof flags.format === 'string'
+      ? flags.format.toLowerCase()
+      : flags.json
+        ? 'json'
+        : 'nginx';
   if (!allowed.includes(rawFormat as IpBlockFormat)) {
     throw new Error(
       `Unsupported --format "${rawFormat}". Expected one of: ${allowed.join(', ')}`
@@ -901,6 +1031,11 @@ async function runBatchCommand(flags: Record<string, string | boolean>): Promise
 async function main(): Promise<void> {
   const { command, flags } = parseArgs(process.argv.slice(2));
 
+  if (command === 'mcp') {
+    startMcpStdioServer();
+    return;
+  }
+
   if (flags.version || flags.v) {
     console.log(VERSION);
     return;
@@ -915,6 +1050,11 @@ async function main(): Promise<void> {
     case 'init':
     case 'apply':
       await runInitCommand(flags);
+      break;
+    case 'on':
+    case 'off':
+    case 'toggle':
+      await runSwitchCommand(command, flags);
       break;
     case 'audit':
       await runAuditCommand(flags);
@@ -942,21 +1082,39 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
+  const wantsJson = process.argv.includes('--json');
+
   if (err instanceof RelicenseSafetyError) {
-    console.error(`\n  ${c.red('✖ Legal & Compliance Safety Block')}`);
-    for (const r of err.reasons) {
-      console.error(`    • ${c.yellow(r)}`);
+    if (wantsJson) {
+      console.error(
+        JSON.stringify(
+          { error: err.name, reasons: err.reasons, exitCode: 2 },
+          null,
+          2
+        )
+      );
+    } else {
+      console.error(`\n  ${c.red('✖ Legal & Compliance Safety Block')}`);
+      for (const r of err.reasons) {
+        console.error(`    • ${c.yellow(r)}`);
+      }
+      console.error(
+        `\n  ${c.cyan('Tip:')} Run with ${c.bold('--mode soft')} to protect your project while keeping your open-source license,`
+      );
+      console.error(
+        `       or pass ${c.bold('--force-relicense')} if you hold a CLA / unanimous contributor consent.\n`
+      );
     }
-    console.error(
-      `\n  ${c.cyan('Tip:')} Run with ${c.bold('--mode soft')} to protect your project while keeping your open-source license,`
-    );
-    console.error(
-      `       or pass ${c.bold('--force-relicense')} if you hold a CLA / unanimous contributor consent.\n`
-    );
     process.exitCode = 2;
     return;
   }
 
-  console.error(`\n  ${c.red('✖ Error:')} ${err?.message || String(err)}\n`);
+  if (wantsJson) {
+    console.error(
+      JSON.stringify({ error: err?.name || 'Error', message: err?.message || String(err) })
+    );
+  } else {
+    console.error(`\n  ${c.red('✖ Error:')} ${err?.message || String(err)}\n`);
+  }
   process.exitCode = 1;
 });

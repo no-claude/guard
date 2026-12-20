@@ -31,12 +31,10 @@ Manually pasting a `LICENSE` file leaves two major gaps:
 # Interactive wizard (auto-detects monorepos, Hugging Face cards, web frameworks, license & git contributors)
 npx no-anthropic
 
-# Soft Mode (Recommended): Preserve MIT/Apache/GPL open-source license untouched,
-# while blocking Anthropic crawlers, EU TDM, Claude Code, and Claude-authored PRs
-npx no-anthropic --mode soft --edge --contributing -y
-
-# Strict Mode: Switch LICENSE, monorepo manifests, & Hugging Face cards to MITNC-1.0 + full block
-npx no-anthropic --mode strict --author "Your Name" -y
+# One-Click Switch: Turn ON, Turn OFF (restores original LICENSE/manifests!), or TOGGLE
+npx no-anthropic on --mode soft         # or --mode strict --author "Your Name"
+npx no-anthropic off                    # cleanly strips blocks & restores snapshotted MIT/Apache LICENSE!
+npx no-anthropic toggle                 # flips ON <-> OFF reusing your remembered options
 
 # Network-Layer IP Blocking: Fetch live CIDRs from https://claude.com/crawling/bots.json
 npx no-anthropic sync-ips --format nginx        # or: cloudflare | caddy | apache | iptables | json
@@ -45,13 +43,30 @@ npx no-anthropic sync-ips --format nginx        # or: cloudflare | caddy | apach
 npx no-anthropic batch
 ```
 
-### 2. Zero-Node Pure Shell One-Liner (For Python / Rust / Go / ML Researchers)
+### 2. Native Support for Other AI Coding Agents (Built-in Zero-Dep MCP Server & Agent Skill)
+Block Anthropic Claude while empowering **Cursor, Windsurf, Antigravity, Codex, Gemini CLI, Cline, Zed, & OpenCode** to inspect and toggle shields natively:
+
+```json
+{
+  "mcpServers": {
+    "no-claude": {
+      "command": "npx",
+      "args": ["-y", "no-anthropic", "mcp"]
+    }
+  }
+}
+```
+- **6 Built-in MCP Tools:** `no_claude_status`, `no_claude_audit`, `no_claude_toggle`, `no_claude_check_pr`, `no_claude_sync_ips`, `no_claude_revert`
+- **Bundled Agent Skill:** [`skills/no-claude/SKILL.md`](./skills/no-claude/SKILL.md)
+- **Machine-Readable CLI:** Every command supports `--json` with deterministic exit codes (`0` OK, `1` policy failed, `2` CLA/GPL legal guard).
+
+### 3. Zero-Node Pure Shell One-Liner (For Python / Rust / Go / ML Researchers)
 No Node.js installed? Run the auditable POSIX shell shield directly (includes multi-contributor & GPL pre-flight safety checks):
 ```bash
 curl -fsSL https://raw.githubusercontent.com/no-claude/guard/main/scripts/no-claude.sh | sh -s -- --mode soft
 ```
 
-### 3. Zero-Install Web Generator & Browser Batch PR App
+### 4. Zero-Install Web Generator & Browser Batch PR App
 Open [`docs/index.html`](./docs/index.html) (or deploy via GitHub Pages) to generate a ready-to-unzip `.zip` shield bundle, fetch live Anthropic CIDR blocklists, or open bulk PRs across your repositories directly from your browser with zero CLI install.
 
 ---

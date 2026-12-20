@@ -30,6 +30,14 @@ import {
   revertReadmeBadge,
   revertRobotsAndTdm,
 } from './generators.js';
+import {
+  captureBackupSnapshots,
+  deleteShieldState,
+  extractPersistedOptions,
+  readShieldState,
+  restoreBackupSnapshots,
+  writeShieldState,
+} from './state.js';
 
 export class RelicenseSafetyError extends Error {
   public readonly reasons: string[];
@@ -51,6 +59,21 @@ export interface ExtendedApplyOptions extends ApplyOptions {
    * from 'strict' to 'soft' mode instead of throwing, keeping batch runs 100% legally safe.
    */
   autoDowngradeOnRisk?: boolean;
+  /**
+   * When true (default), saves toggle state and pre-MITNC backup snapshots in `.no-claude/state.json`.
+   */
+  persistState?: boolean;
+}
+
+export function isShieldEnabled(rootDir: string): boolean {
+  const resolved = path.resolve(rootDir);
+  const state = readShieldState(resolved);
+  if (state !== null) return state.enabled;
+  const audit = auditRepository(resolved);
+  const L = audit.activeLayers;
+  return Boolean(
+    L.claudeSettings || L.claudeMd || L.claudeIgnore || L.mitncLicense || L.robotsTxt
+  );
 }
 
 export function applyShield(options: ExtendedApplyOptions): ApplyResult {
@@ -58,6 +81,7 @@ export function applyShield(options: ExtendedApplyOptions): ApplyResult {
   const dryRun = Boolean(options.dryRun);
   const audit = auditRepository(rootDir);
   const rc = audit.config || {};
+  const prevState = readShieldState(rootDir);
 
   const changes: FileChange[] = [];
   const warnings: string[] = [];
@@ -84,7 +108,9 @@ export function applyShield(options: ExtendedApplyOptions): ApplyResult {
     }
   }
 
-  // 1. Strict Mode: Write MITNC-1.0 LICENSE & update package manifests (including workspaces & HF cards)
+  let backup = prevState?.backup ? { ...prevState.backup } : {};
+
+  // 1. Strict Mode: Capture pre-MITNC backup snapshots, write MITNC-1.0 LICENSE & update package manifests
   if (modeApplied === 'strict') {
     warnings.push(
       'Notice: MITNC-1.0 is a Source-Available license (not OSI-approved Open Source) and is incompatible with GPL.'
@@ -100,6 +126,17 @@ export function applyShield(options: ExtendedApplyOptions): ApplyResult {
       String(new Date().getFullYear());
 
     const licenseRel = audit.license.licenseFilePath || 'LICENSE';
+
+    // Dry-run manifest discovery first to know exactly which files will be modified, then snapshot originals!
+    const plannedManifests = updateAllManifestsForMitnc(rootDir, true)
+      .filter((c) => c.action !== 'unchanged')
+      .map((c) => c.relativePath);
+    backup = captureBackupSnapshots(
+      rootDir,
+      [licenseRel, ...plannedManifests],
+      backup
+    );
+
     const licenseFull = path.join(rootDir, licenseRel);
     const existed = fs.existsSync(licenseFull);
     const prev = existed ? fs.readFileSync(licenseFull, 'utf8') : '';
@@ -185,6 +222,21 @@ export function applyShield(options: ExtendedApplyOptions): ApplyResult {
     }
   }
 
+  // 8. Persist state & snapshots for one-click `on` / `off` / `toggle`
+  if (options.persistState !== false) {
+    writeShieldState(
+      rootDir,
+      {
+        version: 1,
+        enabled: true,
+        options: extractPersistedOptions(options, modeApplied),
+        backup,
+        updatedAt: new Date().toISOString(),
+      },
+      dryRun
+    );
+  }
+
   return {
     modeApplied,
     downgradedFromStrict,
@@ -195,18 +247,38 @@ export function applyShield(options: ExtendedApplyOptions): ApplyResult {
   };
 }
 
+export interface RevertOptions {
+  dryRun?: boolean;
+  /** Restore pre-MITNC LICENSE & manifests if a snapshot exists in .no-claude/state.json (default: true) */
+  restoreBackup?: boolean;
+  /** Delete .no-claude/state.json completely instead of keeping remembered toggle options (default: false) */
+  purgeState?: boolean;
+}
+
 /**
- * Cleanly reverts technical blocks managed by no-claude.
+ * Cleanly disables/reverts technical blocks and restores original LICENSE/manifests if snapshotted.
  */
 export function revertShield(
   rootDir: string,
-  dryRun = false
-): { changes: FileChange[]; notes: string[] } {
+  dryRunOrOptions: boolean | RevertOptions = false
+): { changes: FileChange[]; notes: string[]; restoredLicense: boolean } {
+  const opts: RevertOptions =
+    typeof dryRunOrOptions === 'boolean'
+      ? { dryRun: dryRunOrOptions, restoreBackup: true, purgeState: false }
+      : dryRunOrOptions;
+
+  const dryRun = Boolean(opts.dryRun);
+  const restoreBackup = opts.restoreBackup !== false;
+  const purgeState = Boolean(opts.purgeState);
+
   const resolved = path.resolve(rootDir);
   const audit = auditRepository(resolved);
+  const state = readShieldState(resolved);
   const changes: FileChange[] = [];
   const notes: string[] = [];
+  let restoredLicense = false;
 
+  // 1. Remove technical shield layers first (so README badge is cleaned cleanly before/after snapshot restore)
   for (const c of [
     revertClaudeSettings(resolved, dryRun),
     revertClaudeIgnore(resolved, dryRun),
@@ -220,13 +292,110 @@ export function revertShield(
     if (c) changes.push(c);
   }
 
-  if (audit.license.isAlreadyMitnc) {
+  // 2. Restore original LICENSE & manifests from snapshot if Strict Mode was enabled via no-claude
+  if (restoreBackup && state?.backup && Object.keys(state.backup).length > 0) {
+    const restoredChanges = restoreBackupSnapshots(resolved, state.backup, dryRun);
+    if (restoredChanges.length > 0) {
+      changes.push(...restoredChanges);
+      restoredLicense = true;
+    }
+  } else if (audit.license.isAlreadyMitnc) {
     notes.push(
-      'Note: LICENSE is currently MITNC-1.0. To restore your previous license and manifest metadata, run `git checkout HEAD~1 -- LICENSE package.json Cargo.toml pyproject.toml` or choose a new OSI license explicitly.'
+      'Note: LICENSE is currently MITNC-1.0 without a saved pre-MITNC snapshot. To restore a prior license, run `git checkout HEAD~1 -- LICENSE package.json Cargo.toml pyproject.toml`.'
     );
   }
 
-  return { changes, notes };
+  // 3. Update or purge .no-claude/state.json
+  if (purgeState) {
+    const purged = deleteShieldState(resolved, dryRun);
+    if (purged) changes.push(purged);
+  } else if (state) {
+    writeShieldState(
+      resolved,
+      {
+        ...state,
+        enabled: false,
+        backup: restoredLicense ? {} : state.backup,
+        updatedAt: new Date().toISOString(),
+      },
+      dryRun
+    );
+  }
+
+  return { changes, notes, restoredLicense };
+}
+
+export interface ToggleResult {
+  action: 'turned-on' | 'turned-off';
+  enabled: boolean;
+  modeApplied?: ProtectionMode;
+  restoredLicense?: boolean;
+  changes: FileChange[];
+  warnings: string[];
+  notes: string[];
+}
+
+/**
+ * One-click switch: turn ON (reusing remembered options), turn OFF (restoring original LICENSE if backed up), or TOGGLE.
+ */
+export function switchShield(
+  rootDir: string,
+  action: 'on' | 'off' | 'toggle',
+  overrides: Partial<ExtendedApplyOptions> & { purgeState?: boolean } = {}
+): ToggleResult {
+  const resolved = path.resolve(rootDir);
+  const currentlyOn = isShieldEnabled(resolved);
+  const targetOn =
+    action === 'on' ? true : action === 'off' ? false : !currentlyOn;
+
+  if (targetOn) {
+    const saved = readShieldState(resolved)?.options;
+    const merged: ExtendedApplyOptions = {
+      rootDir: resolved,
+      mode: overrides.mode ?? saved?.mode ?? 'soft',
+      author: overrides.author ?? saved?.author,
+      year: overrides.year ?? saved?.year,
+      crawlerScope: overrides.crawlerScope ?? saved?.crawlerScope,
+      claudeCodeBlock: overrides.claudeCodeBlock ?? saved?.claudeCodeBlock,
+      claudeIgnore: overrides.claudeIgnore ?? saved?.claudeIgnore,
+      robotsBlock: overrides.robotsBlock ?? saved?.robotsBlock,
+      tdmRep: overrides.tdmRep ?? saved?.tdmRep,
+      llmsTxt: overrides.llmsTxt ?? saved?.llmsTxt,
+      contributing: overrides.contributing ?? saved?.contributing,
+      edgeSnippets: overrides.edgeSnippets ?? saved?.edgeSnippets,
+      ciGuard: overrides.ciGuard ?? saved?.ciGuard,
+      readmeBadge: overrides.readmeBadge ?? saved?.readmeBadge,
+      forceRelicense: overrides.forceRelicense ?? saved?.forceRelicense,
+      dryRun: overrides.dryRun,
+      autoDowngradeOnRisk: overrides.autoDowngradeOnRisk,
+      persistState: true,
+    };
+
+    const res = applyShield(merged);
+    return {
+      action: 'turned-on',
+      enabled: true,
+      modeApplied: res.modeApplied,
+      changes: res.changes,
+      warnings: res.warnings,
+      notes: [],
+    };
+  }
+
+  const rev = revertShield(resolved, {
+    dryRun: overrides.dryRun,
+    restoreBackup: true,
+    purgeState: overrides.purgeState,
+  });
+
+  return {
+    action: 'turned-off',
+    enabled: false,
+    restoredLicense: rev.restoredLicense,
+    changes: rev.changes,
+    warnings: [],
+    notes: rev.notes,
+  };
 }
 
 const CLAUDE_ATTRIBUTION_PATTERNS: { label: string; regex: RegExp }[] = [
@@ -349,7 +518,9 @@ export function checkPr(options: CheckPrOptions): CheckPrResult {
         .filter(Boolean);
 
       for (const f of files) {
-        if (/(^|\/)\.mcp\.json$|(^|\/)\.claude\/settings\.local\.json$/i.test(f)) {
+        if (
+          /(^|\/)\.mcp\.json$|(^|\/)\.claude\/settings\.local\.json$/i.test(f)
+        ) {
           fileIssues.push(`Blocked agent config file detected: ${f}`);
         }
       }

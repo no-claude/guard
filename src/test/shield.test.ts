@@ -10,8 +10,11 @@ import {
   auditRepository,
   checkPr,
   formatIpBlockRules,
+  handleMcpMessage,
+  isShieldEnabled,
   parseAnthropicIpFeed,
   revertShield,
+  switchShield,
   upsertBatchPullRequest,
 } from '../index.js';
 
@@ -497,4 +500,117 @@ test('upsertBatchPullRequest updates existing open PR idempotently instead of fa
   assert.equal(calls[0].method, 'GET');
   assert.equal(calls[1].method, 'PATCH');
   assert.equal(calls[1].endpoint, '/repos/org/repo/pulls/42');
+});
+
+test('One-click on / off / toggle remembers options and losslessly restores original LICENSE & manifests', (t) => {
+  const dir = makeTempDir('toggle-switch');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const origPkg =
+    JSON.stringify({ name: 'toggle-demo', version: '1.0.0', license: 'MIT' }, null, 2) + '\n';
+  const origCargo = `[package]\nname = "toggle-demo"\nversion = "0.1.0"\nlicense = "MIT"\n`;
+  const origReadme = `---\nlicense: mit\npipeline_tag: text-generation\n---\n\n# Toggle Demo\n`;
+
+  fs.writeFileSync(path.join(dir, 'LICENSE'), SAMPLE_MIT, 'utf8');
+  fs.writeFileSync(path.join(dir, 'package.json'), origPkg, 'utf8');
+  fs.writeFileSync(path.join(dir, 'Cargo.toml'), origCargo, 'utf8');
+  fs.writeFileSync(path.join(dir, 'README.md'), origReadme, 'utf8');
+
+  assert.equal(isShieldEnabled(dir), false);
+
+  // 1. Turn ON in strict mode with edge snippets
+  const onRes = switchShield(dir, 'on', {
+    mode: 'strict',
+    author: 'Alice Dev',
+    edgeSnippets: true,
+  });
+  assert.equal(onRes.action, 'turned-on');
+  assert.equal(onRes.modeApplied, 'strict');
+  assert.equal(isShieldEnabled(dir), true);
+  assert.match(fs.readFileSync(path.join(dir, 'LICENSE'), 'utf8'), /MITNC-1\.0/);
+  assert.ok(fs.existsSync(path.join(dir, '.no-claude/edge-blocking-rules.md')));
+
+  // 2. Toggle -> turns OFF and restores original MIT LICENSE, package.json, Cargo.toml, & HF README byte-for-byte!
+  const offRes = switchShield(dir, 'toggle');
+  assert.equal(offRes.action, 'turned-off');
+  assert.equal(offRes.restoredLicense, true);
+  assert.equal(isShieldEnabled(dir), false);
+  assert.equal(fs.readFileSync(path.join(dir, 'LICENSE'), 'utf8'), SAMPLE_MIT);
+  assert.equal(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'), origPkg);
+  assert.equal(fs.readFileSync(path.join(dir, 'Cargo.toml'), 'utf8'), origCargo);
+  assert.equal(fs.readFileSync(path.join(dir, 'README.md'), 'utf8'), origReadme);
+  assert.ok(!fs.existsSync(path.join(dir, '.claude/settings.json')));
+  assert.ok(!fs.existsSync(path.join(dir, '.claudeignore')));
+
+  // 3. Toggle again with ZERO flags -> remembers strict mode + Alice Dev + edgeSnippets!
+  const reOnRes = switchShield(dir, 'toggle');
+  assert.equal(reOnRes.action, 'turned-on');
+  assert.equal(reOnRes.modeApplied, 'strict');
+  assert.equal(isShieldEnabled(dir), true);
+  assert.match(fs.readFileSync(path.join(dir, 'LICENSE'), 'utf8'), /MITNC-1\.0/);
+  assert.ok(fs.existsSync(path.join(dir, '.no-claude/edge-blocking-rules.md')));
+
+  // 4. Turn OFF with --purge -> restores originals AND removes .no-claude/state.json completely
+  const purgeRes = switchShield(dir, 'off', { purgeState: true });
+  assert.equal(purgeRes.restoredLicense, true);
+  assert.equal(fs.readFileSync(path.join(dir, 'LICENSE'), 'utf8'), SAMPLE_MIT);
+  assert.ok(!fs.existsSync(path.join(dir, '.no-claude/state.json')));
+});
+
+test('Zero-dependency MCP server handles initialize, tools/list, tools/call and stdio framing cleanly', async (t) => {
+  const dir = makeTempDir('mcp-server');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  fs.writeFileSync(path.join(dir, 'LICENSE'), SAMPLE_MIT, 'utf8');
+  fs.writeFileSync(path.join(dir, 'README.md'), '# MCP Repo\n', 'utf8');
+
+  const initResp = await handleMcpMessage({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'initialize',
+    params: { protocolVersion: '2025-03-26' },
+  });
+  assert.equal((initResp?.result as any)?.serverInfo?.name, 'no-claude');
+
+  const listResp = await handleMcpMessage({
+    jsonrpc: '2.0',
+    id: 2,
+    method: 'tools/list',
+  });
+  const toolNames = ((listResp?.result as any)?.tools || []).map((x: any) => x.name);
+  assert.ok(toolNames.includes('no_claude_toggle'));
+  assert.ok(toolNames.includes('no_claude_audit'));
+  assert.ok(toolNames.includes('no_claude_sync_ips'));
+
+  // Toggle ON via MCP tool call
+  const callOn = await handleMcpMessage({
+    jsonrpc: '2.0',
+    id: 3,
+    method: 'tools/call',
+    params: {
+      name: 'no_claude_toggle',
+      arguments: { dir, action: 'on', mode: 'soft' },
+    },
+  });
+  assert.equal((callOn?.result as any)?.isError, false);
+  const parsedOn = JSON.parse((callOn?.result as any).content[0].text);
+  assert.equal(parsedOn.enabled, true);
+  assert.ok(fs.existsSync(path.join(dir, '.claude/settings.json')));
+
+  // Real stdio subprocess verification (ensure stdout emits ONLY valid JSON-RPC frames, zero banners)
+  const cliPath = path.resolve('dist/cli.js');
+  const stdioInput =
+    JSON.stringify({ jsonrpc: '2.0', id: 10, method: 'initialize' }) +
+    '\n' +
+    JSON.stringify({ jsonrpc: '2.0', id: 11, method: 'tools/list' }) +
+    '\n';
+  const proc = spawnSync(process.execPath, [cliPath, 'mcp'], {
+    input: stdioInput,
+    encoding: 'utf8',
+  });
+  assert.equal(proc.status, 0);
+  const outLines = proc.stdout.trim().split(/\r?\n/);
+  assert.equal(outLines.length, 2);
+  assert.equal(JSON.parse(outLines[0]).id, 10);
+  assert.equal(JSON.parse(outLines[1]).result.tools.length, 6);
 });

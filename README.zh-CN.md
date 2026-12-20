@@ -15,12 +15,10 @@
 # 交互式向导（自动检测 Monorepo、Hugging Face 卡片、文档站框架、许可证与历史贡献者）
 npx no-anthropic
 
-# 温和模式（推荐）：100% 保留原有 MIT / Apache / GPL 真正开源协议不变，
-# 一键部署爬虫屏蔽、欧盟 TDM 声明、Claude Code 硬拦截、CONTRIBUTING 政策与 PR 门禁
-npx no-anthropic --mode soft --edge --contributing -y
-
-# 硬核模式：切换为 MITNC-1.0 协议 + 自动改写 npm/pnpm/Cargo Workspace 与 Hugging Face YAML 卡片
-npx no-anthropic --mode strict --author "Your Name" -y
+# 一键开关（记住你的模式/参数；严格模式开启前自动快照备份，off 时连原 LICENSE 也能 100% 还原！）
+npx no-anthropic on --mode soft         # 或 --mode strict --author "Your Name"
+npx no-anthropic off                    # 一键关闭并无损还原原协议与包配置（加 --purge 清除状态文件）
+npx no-anthropic toggle                 # 开着就关、关着就开
 
 # 真实网络层 IP 封禁：直连 Anthropic 官方 bots.json 拉取最新 CIDR 段
 npx no-anthropic sync-ips --format nginx       # 支持 nginx / cloudflare / caddy / apache / iptables / json
@@ -29,12 +27,28 @@ npx no-anthropic sync-ips --format nginx       # 支持 nginx / cloudflare / cad
 npx no-anthropic batch
 ```
 
-### 2. 无 Node.js 环境：纯 Shell 一键脚本（专为 Python / Rust / AI 炼丹社区打造）
+### 2. 专为其他 AI Agent 打造（零依赖内置 MCP Server + Agent Skill）
+屏蔽 Claude 的同时，让 **Cursor / Windsurf / Antigravity / Codex / Gemini CLI / Cline / OpenCode** 直接操控开关与审计：
+```json
+{
+  "mcpServers": {
+    "no-claude": {
+      "command": "npx",
+      "args": ["-y", "no-anthropic", "mcp"]
+    }
+  }
+}
+```
+- 内置 6 个标准 MCP 工具：`no_claude_status`、`no_claude_audit`、`no_claude_toggle`、`no_claude_check_pr`、`no_claude_sync_ips`、`no_claude_revert`
+- 仓库自带标准 Agent Skill：[skills/no-claude/SKILL.md](./skills/no-claude/SKILL.md)
+- 所有 CLI 命令均支持 `--json` 结构化输出与确定性退出码（`0` 成功 / `1` 策略未过 / `2` 版权或 GPL 拦截）。
+
+### 3. 无 Node.js 环境：纯 Shell 一键脚本（专为 Python / Rust / AI 炼丹社区打造）
 ```bash
 curl -fsSL https://raw.githubusercontent.com/no-claude/guard/main/scripts/no-claude.sh | sh -s -- --mode soft
 ```
 
-### 3. 零安装纯前端网页生成器（[docs/index.html](./docs/index.html)）
+### 4. 零安装纯前端网页生成器（[docs/index.html](./docs/index.html)）
 支持浏览器直接配置并一键下载 `.zip` 防护包、拉取官方 IP 封禁规则，以及 100% 纯前端调用 GitHub API 批量给名下多个仓库提 PR（Token 仅留内存、不经任何中转服务器）。
 
 ---
