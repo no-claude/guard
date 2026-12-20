@@ -8,8 +8,6 @@
 [![GitHub Marketplace](https://img.shields.io/badge/Marketplace-no--claude%2Fguard%40v1-2563eb.svg)](https://github.com/marketplace/actions/no-claude-repository-guard)
 [![License: MIT](https://img.shields.io/badge/Tool_License-MIT-334155.svg)](./LICENSE)
 
-[English](./README.md) | [简体中文](./README.zh-CN.md)
-
 **One-command, zero-dependency CLI, Shell script, Web generator & GitHub Action to opt your open-source projects, monorepos, docs sites, and Hugging Face cards out of Anthropic crawlers & Claude Code — with built-in OSI/GPL & multi-contributor legal guardrails.**
 
 ![npx no-anthropic CLI demo](https://raw.githubusercontent.com/no-claude/guard/main/assets/terminal-demo.svg)

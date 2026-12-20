@@ -37,7 +37,6 @@
     "action.yml",
     "skills/no-claude/SKILL.md",
     "README.md",
-    "README.zh-CN.md",
     "LICENSE"
   ],
   "scripts": {
