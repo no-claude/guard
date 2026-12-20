@@ -40,7 +40,7 @@ export interface BatchOptions {
 
 export interface BatchRepoOutcome {
   repo: string;
-  status: 'pr-created' | 'dry-run' | 'skipped' | 'failed';
+  status: 'pr-created' | 'pr-updated' | 'dry-run' | 'skipped' | 'failed';
   modeApplied?: ProtectionMode;
   downgraded?: boolean;
   prUrl?: string;
@@ -80,7 +80,7 @@ async function githubRequest<T>(
       Accept: 'application/vnd.github+json',
       Authorization: `Bearer ${token}`,
       'X-GitHub-Api-Version': '2022-11-28',
-      'User-Agent': 'no-claude-cli/1.0.0',
+      'User-Agent': 'no-anthropic-cli/1.1.0',
       ...(init.headers || {}),
     },
   });
@@ -180,7 +180,11 @@ function gitWithToken(
   );
   return execFileSync(
     'git',
-    ['-c', `http.https://github.com/.extraheader=AUTHORIZATION: basic ${basic}`, ...args],
+    [
+      '-c',
+      `http.https://github.com/.extraheader=AUTHORIZATION: basic ${basic}`,
+      ...args,
+    ],
     {
       cwd,
       encoding: 'utf8',
@@ -231,7 +235,7 @@ export function buildBatchPrBody(params: {
     '- **Web & Docs Crawlers:** Blocks `ClaudeBot`, `Claude-SearchBot`, `Claude-User`, `Claude-Web`, and `anthropic-ai` via `robots.txt` and EU Directive 2019/790 TDM reservation (`tdmrep.json`).'
   );
   lines.push(
-    '- **Claude Code Guardrails:** Configures `.claude/settings.json` (`permissions.deny` + `exit 2` hooks) and `CLAUDE.md` policy notice.'
+    '- **Claude Code Guardrails:** Configures `.claude/settings.json` (`permissions.deny` + `exit 2` hooks), `.claudeignore`, and `CLAUDE.md` policy notice.'
   );
   if (params.modeApplied === 'strict') {
     lines.push(
@@ -241,8 +245,69 @@ export function buildBatchPrBody(params: {
 
   lines.push('');
   lines.push('---');
-  lines.push('*Generated via [`npx no-anthropic batch`](https://github.com/no-claude/guard)*');
+  lines.push(
+    '*Generated via [`npx no-anthropic batch`](https://github.com/no-claude/guard)*'
+  );
   return lines.join('\n');
+}
+
+/**
+ * Idempotently opens a new PR or updates an existing open PR for the same head branch.
+ */
+export async function upsertBatchPullRequest(params: {
+  fullName: string;
+  owner: string;
+  branchName: string;
+  baseBranch: string;
+  title: string;
+  body: string;
+  token: string;
+  fetcher?: typeof githubRequest;
+}): Promise<{ updated: boolean; htmlUrl: string; number: number }> {
+  const req = params.fetcher || githubRequest;
+  const headQuery = encodeURIComponent(`${params.owner}:${params.branchName}`);
+  const existing = await req<any[]>(
+    `/repos/${params.fullName}/pulls?state=open&head=${headQuery}`,
+    params.token
+  );
+
+  if (Array.isArray(existing) && existing.length > 0) {
+    const pr = existing[0];
+    const patched = await req<any>(
+      `/repos/${params.fullName}/pulls/${pr.number}`,
+      params.token,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: params.title,
+          body: params.body,
+        }),
+      }
+    );
+    return {
+      updated: true,
+      htmlUrl: patched.html_url || pr.html_url,
+      number: pr.number,
+    };
+  }
+
+  const created = await req<any>(`/repos/${params.fullName}/pulls`, params.token, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title: params.title,
+      head: params.branchName,
+      base: params.baseBranch,
+      body: params.body,
+    }),
+  });
+
+  return {
+    updated: false,
+    htmlUrl: created.html_url,
+    number: created.number,
+  };
 }
 
 export async function processSingleRepoBatch(
@@ -256,7 +321,7 @@ export async function processSingleRepoBatch(
   const branchName = options.branchName || 'chore/no-claude-shield';
 
   try {
-    // Full commit history metadata (blobless clone --filter=blob:none) is ultra-fast AND preserves accurate `git shortlog` contributor audit!
+    // Blobless clone is ultra-fast AND preserves complete commit history for accurate contributor audit!
     gitWithToken(tmpBase, token, [
       'clone',
       '--filter=blob:none',
@@ -309,7 +374,6 @@ export async function processSingleRepoBatch(
       stdio: 'ignore',
     });
 
-    // Ensure git author identity exists in clean CI/containers
     try {
       execFileSync('git', ['config', 'user.name'], {
         cwd: workDir,
@@ -339,7 +403,7 @@ export async function processSingleRepoBatch(
 
     gitWithToken(workDir, token, [
       'push',
-      '--force-with-lease',
+      '--force',
       'origin',
       branchName,
     ]);
@@ -352,28 +416,25 @@ export async function processSingleRepoBatch(
       changedFiles: activeChanges,
     });
 
-    const pr = await githubRequest<any>(
-      `/repos/${repo.fullName}/pulls`,
+    const prResult = await upsertBatchPullRequest({
+      fullName: repo.fullName,
+      owner: repo.owner,
+      branchName,
+      baseBranch: repo.defaultBranch,
+      title: commitTitle,
+      body: prBody,
       token,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: commitTitle,
-          head: branchName,
-          base: repo.defaultBranch,
-          body: prBody,
-        }),
-      }
-    );
+    });
 
     return {
       repo: repo.fullName,
-      status: 'pr-created',
+      status: prResult.updated ? 'pr-updated' : 'pr-created',
       modeApplied: result.modeApplied,
       downgraded: result.downgradedFromStrict,
-      prUrl: pr.html_url,
-      message: `PR opened: ${pr.html_url}`,
+      prUrl: prResult.htmlUrl,
+      message: prResult.updated
+        ? `Existing PR updated: ${prResult.htmlUrl}`
+        : `PR opened: ${prResult.htmlUrl}`,
     };
   } catch (err: any) {
     return {

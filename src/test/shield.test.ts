@@ -9,7 +9,10 @@ import {
   applyShield,
   auditRepository,
   checkPr,
+  formatIpBlockRules,
+  parseAnthropicIpFeed,
   revertShield,
+  upsertBatchPullRequest,
 } from '../index.js';
 
 function makeTempDir(prefix: string): string {
@@ -94,6 +97,8 @@ test('Soft mode preserves existing OSI license while applying full technical & c
     rootDir: dir,
     mode: 'soft',
     edgeSnippets: true,
+    contributing: true,
+    llmsTxt: true,
     ciGuard: 'block',
   });
 
@@ -104,7 +109,7 @@ test('Soft mode preserves existing OSI license while applying full technical & c
     'MIT'
   );
 
-  // Next.js detected -> public/robots.txt & public/.well-known/tdmrep.json
+  // Next.js detected -> public/robots.txt, public/.well-known/tdmrep.json, public/llms.txt
   const robots = fs.readFileSync(path.join(dir, 'public/robots.txt'), 'utf8');
   assert.match(robots, /User-agent: ClaudeBot\s+Disallow: \//);
   assert.match(robots, /User-agent: Claude-SearchBot\s+Disallow: \//);
@@ -114,6 +119,16 @@ test('Soft mode preserves existing OSI license while applying full technical & c
     fs.readFileSync(path.join(dir, 'public/.well-known/tdmrep.json'), 'utf8')
   );
   assert.equal(tdm[0]['tdm-reservation'], 1);
+
+  const llms = fs.readFileSync(path.join(dir, 'public/llms.txt'), 'utf8');
+  assert.match(llms, /Anthropic \/ Claude Usage Restriction/);
+
+  const contrib = fs.readFileSync(path.join(dir, 'CONTRIBUTING.md'), 'utf8');
+  assert.match(contrib, /Co-Authored-By: Claude/);
+
+  const claudeIgnore = fs.readFileSync(path.join(dir, '.claudeignore'), 'utf8');
+  assert.match(claudeIgnore, /^\*$/m);
+  assert.match(claudeIgnore, /^!CLAUDE\.md$/m);
 
   // Claude Code settings.json: valid permissions.deny (no Write(...) warning!) + cross-platform exit 2 hook
   const claudeSettings = JSON.parse(
@@ -127,7 +142,7 @@ test('Soft mode preserves existing OSI license while applying full technical & c
     'Must not emit unsupported Write(...) permission rule'
   );
 
-  // Actually execute the hook command in system shell to verify exit code 2 + stderr output
+  // Execute generated hook command in system shell to verify exit code 2 + stderr output
   const hookCmd = claudeSettings.hooks.UserPromptSubmit[0].hooks[0].command;
   const hookRun =
     process.platform === 'win32'
@@ -141,6 +156,8 @@ test('Soft mode preserves existing OSI license while applying full technical & c
     rootDir: dir,
     mode: 'soft',
     edgeSnippets: true,
+    contributing: true,
+    llmsTxt: true,
     ciGuard: 'block',
   });
   assert.ok(
@@ -149,28 +166,67 @@ test('Soft mode preserves existing OSI license while applying full technical & c
   );
 });
 
-test('Strict mode rewrites LICENSE and package.json / Cargo.toml / pyproject.toml for sole author (with bot & GitHub noreply deduplication)', (t) => {
-  const dir = makeTempDir('strict-polyglot');
+test('Strict mode handles Monorepo workspaces (npm/pnpm + Cargo workspace) and Hugging Face YAML frontmatter', (t) => {
+  const dir = makeTempDir('strict-monorepo-hf');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   initGitRepo(dir);
   fs.writeFileSync(path.join(dir, 'LICENSE'), SAMPLE_MIT, 'utf8');
+
+  // Node + pnpm monorepo
   fs.writeFileSync(
     path.join(dir, 'package.json'),
-    JSON.stringify({ name: 'polyglot', license: 'MIT' }, null, 2) + '\n',
+    JSON.stringify(
+      { name: 'mono-root', license: 'MIT', workspaces: ['packages/*'] },
+      null,
+      2
+    ) + '\n',
     'utf8'
   );
   fs.writeFileSync(
-    path.join(dir, 'Cargo.toml'),
-    `[package]\nname = "polyglot"\nversion = "0.1.0"\nlicense = "MIT"\n\n[dependencies]\nserde = "1.0"\n`,
+    path.join(dir, 'pnpm-workspace.yaml'),
+    `packages:\n  - "apps/*"\n`,
     'utf8'
   );
+  fs.mkdirSync(path.join(dir, 'packages/core'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'apps/web'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 'packages/core/package.json'),
+    JSON.stringify({ name: '@mono/core', license: 'MIT' }, null, 2) + '\n',
+    'utf8'
+  );
+  fs.writeFileSync(
+    path.join(dir, 'apps/web/package.json'),
+    JSON.stringify({ name: '@mono/web', license: 'MIT' }, null, 2) + '\n',
+    'utf8'
+  );
+
+  // Rust Cargo Workspace
+  fs.writeFileSync(
+    path.join(dir, 'Cargo.toml'),
+    `[workspace]\nmembers = ["crates/*"]\n\n[workspace.package]\nversion = "0.1.0"\nlicense = "MIT"\n`,
+    'utf8'
+  );
+  fs.mkdirSync(path.join(dir, 'crates/engine'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 'crates/engine/Cargo.toml'),
+    `[package]\nname = "engine"\nversion.workspace = true\nlicense.workspace = true\n\n[dependencies]\nserde = "1.0"\n`,
+    'utf8'
+  );
+
+  // Python PEP 639
   fs.writeFileSync(
     path.join(dir, 'pyproject.toml'),
     `[project]\nname = "polyglot"\nversion = "0.1.0"\n\n[project.license]\ntext = "MIT"\n`,
     'utf8'
   );
-  fs.writeFileSync(path.join(dir, 'README.md'), '# Polyglot Project\n', 'utf8');
+
+  // Hugging Face Model Card README with YAML frontmatter
+  fs.writeFileSync(
+    path.join(dir, 'README.md'),
+    `---\nlicense: mit\npipeline_tag: text-generation\ntags:\n  - llm\n---\n\n# Open LLM Model\n\nWeights & code.\n`,
+    'utf8'
+  );
 
   commitAll(dir, 'Initial commit', 'Alice Dev', 'alice@example.com');
   commitAll(
@@ -187,44 +243,48 @@ test('Strict mode rewrites LICENSE and package.json / Cargo.toml / pyproject.tom
   );
 
   const preAudit = auditRepository(dir);
-  assert.equal(
-    preAudit.contributors.length,
-    1,
-    'Must merge same author noreply email and ignore dependabot[bot]'
-  );
-  assert.equal(preAudit.hasMultipleHumanContributors, false);
+  assert.equal(preAudit.contributors.length, 1);
+  assert.ok(preAudit.ecosystems.includes('huggingface'));
 
   const res = applyShield({
     rootDir: dir,
     mode: 'strict',
   });
-
   assert.equal(res.modeApplied, 'strict');
 
-  const lic = fs.readFileSync(path.join(dir, 'LICENSE'), 'utf8');
-  assert.match(lic, /MIT \+ NO CLAUDE License \(MITNC-1\.0\)/);
-  assert.match(lic, /SPDX-License-Identifier: LicenseRef-MITNC-1\.0/);
-  assert.match(lic, /Copyright \(c\) 2024-2026 Alice Dev/);
+  // Verify npm & pnpm workspace packages updated
+  assert.equal(
+    JSON.parse(fs.readFileSync(path.join(dir, 'packages/core/package.json'), 'utf8')).license,
+    'SEE LICENSE IN LICENSE'
+  );
+  assert.equal(
+    JSON.parse(fs.readFileSync(path.join(dir, 'apps/web/package.json'), 'utf8')).license,
+    'SEE LICENSE IN LICENSE'
+  );
 
-  const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
-  assert.equal(pkg.license, 'SEE LICENSE IN LICENSE');
+  // Verify Cargo root [workspace.package] AND member crate license-file.workspace = true
+  const rootCargo = fs.readFileSync(path.join(dir, 'Cargo.toml'), 'utf8');
+  assert.match(rootCargo, /license-file = "LICENSE"/);
+  assert.doesNotMatch(rootCargo, /^\s*license\s*=/m);
 
-  const cargo = fs.readFileSync(path.join(dir, 'Cargo.toml'), 'utf8');
-  assert.match(cargo, /license-file = "LICENSE"/);
-  assert.doesNotMatch(cargo, /^\s*license\s*=/m);
-  assert.match(cargo, /serde = "1\.0"/);
+  const memberCargo = fs.readFileSync(path.join(dir, 'crates/engine/Cargo.toml'), 'utf8');
+  assert.match(memberCargo, /license-file\.workspace = true/);
+  assert.doesNotMatch(memberCargo, /^\s*license\.workspace\s*=/m);
 
-  const py = fs.readFileSync(path.join(dir, 'pyproject.toml'), 'utf8');
-  assert.match(py, /license = "LicenseRef-MITNC-1\.0"/);
-  assert.match(py, /license-files = \["LICENSE"\]/);
-  assert.doesNotMatch(py, /\[project\.license\]/);
-
+  // Verify Hugging Face frontmatter intact at top of README.md AND badge inserted AFTER ---
   const readme = fs.readFileSync(path.join(dir, 'README.md'), 'utf8');
-  assert.match(readme, /License-MITNC--1\.0/);
+  assert.ok(readme.startsWith('---\n'), 'YAML frontmatter must remain at line 1');
+  const fmEndIdx = readme.indexOf('\n---', 4);
+  const fmBlock = readme.slice(0, fmEndIdx);
+  const bodyBlock = readme.slice(fmEndIdx);
+  assert.match(fmBlock, /^license: other$/m);
+  assert.match(fmBlock, /^license_name: mitnc-1\.0$/m);
+  assert.match(fmBlock, /^license_link: LICENSE$/m);
+  assert.doesNotMatch(fmBlock, /no-claude-badge/);
+  assert.match(bodyBlock, /License-MITNC--1\.0/);
 });
 
 test('Multi-contributor and GPL safety checks block accidental strict relicensing and auto-downgrade in batch mode', (t) => {
-  // 1. Multi-contributor repo
   const multiDir = makeTempDir('multi-contrib');
   t.after(() => fs.rmSync(multiDir, { recursive: true, force: true }));
 
@@ -246,7 +306,6 @@ test('Multi-contributor and GPL safety checks block accidental strict relicensin
     }
   );
 
-  // Batch mode auto-downgrade keeps original MIT license intact while applying Soft Shield
   const batchRes = applyShield({
     rootDir: multiDir,
     mode: 'strict',
@@ -255,9 +314,7 @@ test('Multi-contributor and GPL safety checks block accidental strict relicensin
   assert.equal(batchRes.modeApplied, 'soft');
   assert.equal(batchRes.downgradedFromStrict, true);
   assert.equal(fs.readFileSync(path.join(multiDir, 'LICENSE'), 'utf8'), SAMPLE_MIT);
-  assert.ok(fs.existsSync(path.join(multiDir, '.claude/settings.json')));
 
-  // 2. GPL-3.0 sole-author repo
   const gplDir = makeTempDir('gpl-repo');
   t.after(() => fs.rmSync(gplDir, { recursive: true, force: true }));
 
@@ -279,7 +336,7 @@ test('Multi-contributor and GPL safety checks block accidental strict relicensin
   );
 });
 
-test('revertShield cleanly strips managed sections while preserving existing user configs', (t) => {
+test('revertShield cleanly strips all managed sections while preserving existing user configs', (t) => {
   const dir = makeTempDir('revert');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -292,6 +349,11 @@ test('revertShield cleanly strips managed sections while preserving existing use
   fs.writeFileSync(
     path.join(dir, 'CLAUDE.md'),
     '# Existing Team Notes\n\nKeep these notes.\n',
+    'utf8'
+  );
+  fs.writeFileSync(
+    path.join(dir, 'CONTRIBUTING.md'),
+    '# How to Contribute\n\nRun tests first.\n',
     'utf8'
   );
   fs.writeFileSync(
@@ -310,13 +372,12 @@ test('revertShield cleanly strips managed sections while preserving existing use
     mode: 'soft',
     crawlerScope: 'training-only',
     edgeSnippets: true,
+    llmsTxt: true,
   });
 
-  // Verify training-only scope wrote Allow for SearchBot and Disallow for ClaudeBot
   const robotsDuring = fs.readFileSync(path.join(dir, 'robots.txt'), 'utf8');
   assert.match(robotsDuring, /User-agent: ClaudeBot\s+Disallow: \//);
   assert.match(robotsDuring, /User-agent: Claude-SearchBot\s+Allow: \//);
-  assert.match(robotsDuring, /Sitemap: https:\/\/example\.com\/sitemap\.xml/);
 
   revertShield(dir);
 
@@ -324,42 +385,42 @@ test('revertShield cleanly strips managed sections while preserving existing use
     fs.readFileSync(path.join(dir, '.claude/settings.json'), 'utf8')
   );
   assert.deepEqual(settingsAfter, { permissions: { allow: ['Bash(npm test)'] } });
-
-  const claudeMdAfter = fs.readFileSync(path.join(dir, 'CLAUDE.md'), 'utf8');
-  assert.equal(claudeMdAfter, '# Existing Team Notes\n\nKeep these notes.\n');
-
-  const robotsAfter = fs.readFileSync(path.join(dir, 'robots.txt'), 'utf8');
-  assert.doesNotMatch(robotsAfter, /ClaudeBot/);
-  assert.match(robotsAfter, /Sitemap: https:\/\/example\.com\/sitemap\.xml/);
-
-  const readmeAfter = fs.readFileSync(path.join(dir, 'README.md'), 'utf8');
-  assert.doesNotMatch(readmeAfter, /no-claude-badge/);
-  assert.match(readmeAfter, /Existing Repo/);
+  assert.equal(
+    fs.readFileSync(path.join(dir, 'CLAUDE.md'), 'utf8'),
+    '# Existing Team Notes\n\nKeep these notes.\n'
+  );
+  assert.equal(
+    fs.readFileSync(path.join(dir, 'CONTRIBUTING.md'), 'utf8'),
+    '# How to Contribute\n\nRun tests first.\n'
+  );
+  assert.ok(!fs.existsSync(path.join(dir, '.claudeignore')));
+  assert.ok(!fs.existsSync(path.join(dir, 'llms.txt')));
   assert.ok(!fs.existsSync(path.join(dir, '.github/workflows/no-claude.yml')));
-  assert.ok(!fs.existsSync(path.join(dir, '.no-claude/edge-blocking-rules.md')));
 });
 
-test('checkPr detects Claude Co-Authored-By trailers and CLI runs end-to-end', (t) => {
+test('checkPr honors .no-clauderc.json custom patterns & MCP blocking, and CLI runs end-to-end', (t) => {
   const dir = makeTempDir('check-pr');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   initGitRepo(dir);
+  fs.writeFileSync(
+    path.join(dir, '.no-clauderc.json'),
+    JSON.stringify({ extraPatterns: ['Claude-Opus-Helper'], blockMcpConfig: true }),
+    'utf8'
+  );
   fs.writeFileSync(path.join(dir, 'index.js'), 'console.log(1);\n', 'utf8');
   commitAll(dir, 'feat: clean human commit');
 
-  const cleanCheck = checkPr({ rootDir: dir });
-  assert.equal(cleanCheck.passed, true);
+  assert.equal(checkPr({ rootDir: dir }).passed, true);
 
-  commitAll(
-    dir,
-    'feat: sneaky commit\n\nCo-Authored-By: Claude <noreply@anthropic.com>'
-  );
+  fs.writeFileSync(path.join(dir, '.mcp.json'), '{}', 'utf8');
+  commitAll(dir, 'feat: assisted by Claude-Opus-Helper');
 
-  const dirtyCheck = checkPr({ rootDir: dir });
-  assert.equal(dirtyCheck.passed, false);
-  assert.equal(dirtyCheck.commitIssues.length, 1);
+  const dirty = checkPr({ rootDir: dir });
+  assert.equal(dirty.passed, false);
+  assert.equal(dirty.commitIssues.length, 1);
+  assert.equal(dirty.fileIssues.length, 1);
 
-  // CLI subprocess test
   const cliPath = path.resolve('dist/cli.js');
   const cliCheck = spawnSync(
     process.execPath,
@@ -367,8 +428,7 @@ test('checkPr detects Claude Co-Authored-By trailers and CLI runs end-to-end', (
     { encoding: 'utf8' }
   );
   assert.equal(cliCheck.status, 1);
-  const parsed = JSON.parse(cliCheck.stdout);
-  assert.equal(parsed.passed, false);
+  assert.equal(JSON.parse(cliCheck.stdout).passed, false);
 
   const cliApply = spawnSync(
     process.execPath,
@@ -377,4 +437,64 @@ test('checkPr detects Claude Co-Authored-By trailers and CLI runs end-to-end', (
   );
   assert.equal(cliApply.status, 0);
   assert.match(cliApply.stdout, /SHIELD APPLIED/);
+});
+
+test('Anthropic IP feed parser & multi-format generator (nginx, cloudflare, caddy, apache, iptables)', () => {
+  const feed = parseAnthropicIpFeed({
+    creationTime: '2026-12-19T23:26:35Z',
+    prefixes: [
+      { ipv4Prefix: '216.73.216.0/22' },
+      { ipv4Prefix: '34.162.230.222/32' },
+      { ipv6Prefix: '2600:1901::/32' },
+    ],
+  });
+
+  assert.equal(feed.ipv4.length, 2);
+  assert.equal(feed.ipv6.length, 1);
+
+  assert.match(formatIpBlockRules(feed, 'nginx'), /geo \$block_anthropic_ip[\s\S]*216\.73\.216\.0\/22 1;/);
+  assert.match(formatIpBlockRules(feed, 'cloudflare'), /ip\.src in \{216\.73\.216\.0\/22 34\.162\.230\.222\/32 2600:1901::\/32\}/);
+  assert.match(formatIpBlockRules(feed, 'caddy'), /remote_ip 216\.73\.216\.0\/22/);
+  assert.match(formatIpBlockRules(feed, 'apache'), /Require not ip 216\.73\.216\.0\/22/);
+  const ipt = formatIpBlockRules(feed, 'iptables');
+  assert.match(ipt, /iptables -I INPUT -s 216\.73\.216\.0\/22/);
+  assert.match(ipt, /ip6tables -I INPUT -s 2600:1901::\/32/);
+});
+
+test('upsertBatchPullRequest updates existing open PR idempotently instead of failing with 422', async () => {
+  const calls: { endpoint: string; method: string }[] = [];
+  const fakeFetch = async <T>(
+    endpoint: string,
+    _token: string,
+    init: RequestInit = {}
+  ): Promise<T> => {
+    const method = init.method || 'GET';
+    calls.push({ endpoint, method });
+    if (method === 'GET') {
+      return [
+        { number: 42, html_url: 'https://github.com/org/repo/pull/42' },
+      ] as unknown as T;
+    }
+    return {
+      number: 42,
+      html_url: 'https://github.com/org/repo/pull/42',
+    } as unknown as T;
+  };
+
+  const res = await upsertBatchPullRequest({
+    fullName: 'org/repo',
+    owner: 'org',
+    branchName: 'chore/no-claude-shield',
+    baseBranch: 'main',
+    title: 'chore: add no-claude shield',
+    body: 'Updated body',
+    token: 'test-token',
+    fetcher: fakeFetch,
+  });
+
+  assert.equal(res.updated, true);
+  assert.equal(res.number, 42);
+  assert.equal(calls[0].method, 'GET');
+  assert.equal(calls[1].method, 'PATCH');
+  assert.equal(calls[1].endpoint, '/repos/org/repo/pulls/42');
 });

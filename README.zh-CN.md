@@ -1,102 +1,69 @@
-# no-claude（一键防 Claude 开源护盾）
+# no-claude / guard（一键防 Claude / Anthropic 全栈开源护盾）
 
 [English](./README.md) | [简体中文](./README.zh-CN.md)
 
-**零运行时依赖（0 Dependencies）的一键 CLI 与 GitHub Action：帮开源作者把爬虫屏蔽、EU TDM 法律声明、Claude Code 本地硬拦截、`MITNC-1.0` 多语言生态适配与 GitHub 批量提 PR 一次打通。**
+**零运行时依赖（`0` Dependencies、`43 kB`）的一键 CLI、纯 Shell 脚本、网页生成器与 GitHub Marketplace Action：帮开源作者、Monorepo 维护者与 AI/Hugging Face 开发者一次性打通爬虫封禁、真实官方 IP 拦截、EU TDM 声明、Claude Code 硬阻断、`MITNC-1.0` 多生态适配与多仓库批量提 PR。**
 
----
-
-## 背景：为什么做这个工具？
-
-2026 年 12 月，Anthropic 宣布限制外部公开用户使用其新一代模型辅助大语言模型（LLM）预训练研究，却对自身内部研究模型豁免。这引发了开源与 AI 研究社区的 `#DeClaude` 抵制潮，[`MIT + NO CLAUDE` (`MITNC-1.0`)](https://github.com/the-shop/mitnc) 许可证随之爆火。
-
-但如果只是手动复制一份 `LICENSE` 文件，会遇到两个很现实的痛点：
-1. **防护不完整**：光换 `LICENSE` 并不会自动配置文档站 `robots.txt`、欧盟 TDM 机器可读拒爬声明（`tdmrep.json`）、阻断 Claude Code 运行的 `.claude/settings.json` + `exit 2` Hook、各语言包管理器元数据（`package.json` / `Cargo.toml` / `pyproject.toml`）以及拦截 Claude PR 的 CI 检查。
-2. **容易踩开源合规与版权大坑**：`MITNC-1.0` 属于 **Source-Available（源码可用）** 而非 OSI 认证开源协议（不兼容 GPL，也可能被大厂法务扫描器拦截）；且如果仓库曾合并过其他贡献者的 PR 而未签 CLA，作者**无权单方面篡改他人历史贡献的许可证**。
-
-**`no-claude`** 把整套流程做成了一行命令，并内置了自动法律风险预检与温和/硬核双模式。
+![npx no-anthropic CLI 演示](https://raw.githubusercontent.com/no-claude/guard/main/assets/terminal-demo.svg)
 
 ---
 
 ## 10 秒上手
 
-在任意项目根目录运行交互式向导（自动识别语言生态、前端/文档框架、当前许可证和 Git 历史贡献者）：
-
+### 1. Node.js 通用 CLI（推荐，零第三方依赖）
 ```bash
+# 交互式向导（自动检测 Monorepo、Hugging Face 卡片、文档站框架、许可证与历史贡献者）
 npx no-anthropic
-```
 
-### 一行命令非交互式执行
+# 温和模式（推荐）：100% 保留原有 MIT / Apache / GPL 真正开源协议不变，
+# 一键部署爬虫屏蔽、欧盟 TDM 声明、Claude Code 硬拦截、CONTRIBUTING 政策与 PR 门禁
+npx no-anthropic --mode soft --edge --contributing -y
 
-```bash
-# 1. 温和模式（推荐）：完全保留原有的 MIT / Apache / GPL 真正开源协议不变，
-#    一键配好爬虫屏蔽、欧盟 TDM 声明、Claude Code 硬拦截、Edge WAF 规则与 PR 检查
-npx no-anthropic --mode soft --edge -y
-
-# 2. 硬核模式：切换为 MITNC-1.0 协议 + 自动修改 package.json / Cargo.toml / pyproject.toml
-#    + 全套技术层拦截（内置多贡献者与 GPL 安全预检！）
+# 硬核模式：切换为 MITNC-1.0 协议 + 自动改写 npm/pnpm/Cargo Workspace 与 Hugging Face YAML 卡片
 npx no-anthropic --mode strict --author "Your Name" -y
 
-# 3. GitHub 批量模式（杀手级功能）：交互式勾选名下几十个仓库，一键批量提 PR！
+# 真实网络层 IP 封禁：直连 Anthropic 官方 bots.json 拉取最新 CIDR 段
+npx no-anthropic sync-ips --format nginx       # 支持 nginx / cloudflare / caddy / apache / iptables / json
+
+# 多仓库一键批量提 PR（幂等更新已有 PR，遇到多人/GPL 仓库自动降级为温和模式！）
 npx no-anthropic batch
 ```
 
+### 2. 无 Node.js 环境：纯 Shell 一键脚本（专为 Python / Rust / AI 炼丹社区打造）
+```bash
+curl -fsSL https://raw.githubusercontent.com/no-claude/guard/main/scripts/no-claude.sh | sh -s -- --mode soft
+```
+
+### 3. 零安装纯前端网页生成器（[docs/index.html](./docs/index.html)）
+支持浏览器直接配置并一键下载 `.zip` 防护包、拉取官方 IP 封禁规则，以及 100% 纯前端调用 GitHub API 批量给名下多个仓库提 PR（Token 仅留内存、不经任何中转服务器）。
+
 ---
 
-## 核心特性
+## `v1.1.0` 全栈防护矩阵
 
-### 1. 温和模式 vs 硬核模式（解决开源作者最大顾虑）
-- **温和模式（`--mode soft`，默认推荐）**：不动原有 `LICENSE` 和包配置，100% 保持 OSI 开源属性与大厂依赖兼容性；专注于 `robots.txt`、`tdmrep.json`、`.claude/settings.json`、`CLAUDE.md`、WAF 规则与 PR 门禁。
-- **硬核模式（`--mode strict`）**：拉取并填充版权年份与作者信息，生成标准 `MITNC-1.0` 协议，同时按各生态规范精准改写包配置：
-  - **Node / TypeScript (`package.json`)**：`"license": "SEE LICENSE IN LICENSE"`
-  - **Rust (`Cargo.toml`)**：`license-file = "LICENSE"`（自动移除 `[package]` 中互斥的 `license = "..."`，防止 `cargo publish` 报错）
-  - **Python (`pyproject.toml`, PEP 639)**：`license = "LicenseRef-MITNC-1.0"` 与 `license-files = ["LICENSE"]`
-  - **PHP (`composer.json`)**：`"license": "LicenseRef-MITNC-1.0"`
-
-### 2. 技术层“防 Claude Code”硬拦截（`.claude/settings.json` + `CLAUDE.md`）
-单纯写 `CLAUDE.md` 只是软提示，大模型在复杂上下文中可能忽略。`no-claude` 同时生成符合 Claude Code 规范的 `.claude/settings.json`：
-- 在 `permissions.deny` 中封禁 `Read(**)`、`Edit(**)`、`Bash`、`WebFetch`、`Glob`、`Grep`（规避了已废弃且会触发警告的 `Write(...)` 规则）；
-- 注入跨平台（同时兼容 macOS/Linux `/bin/sh` 与 Windows `cmd.exe`，无需额外脚本文件或 `chmod`）的 `UserPromptSubmit` 与 `PreToolUse` Hook，直接输出 `stderr` 提示并返回 **`exit 2`** 强制阻断执行。
-
-### 3. 自动识别文档站与前端框架的爬虫屏蔽
-自动检测 **VitePress** (`docs/public/`)、**Docusaurus** (`static/`)、**Next.js / Nuxt / Astro / Vite** (`public/`)、**SvelteKit / Hugo** (`static/`)、**MkDocs** (`docs/`) 等目录：
-- 写入受管标记包裹的 `robots.txt` 规则，封禁 `ClaudeBot`、`Claude-SearchBot`、`Claude-User`、`Claude-Web`、`anthropic-ai`（也支持 `--crawlers training-only` 仅禁止训练爬虫、保留搜索引用）；
-- 生成符合欧盟《数字化单一市场版权指令》（EU Directive 2019/790 第 4(3) 条）与 W3C 标准的 `.well-known/tdmrep.json`；
-- 加上 `--edge` 参数可一键生成 **Cloudflare WAF 表达式**、**Nginx**、**Apache `.htaccess`** 与 **Next.js/Vercel Middleware** 的 403 硬拦截配置模板。
-
-### 4. 内置多贡献者版权与 GPL 冲突预检（`no-claude audit`）
-切换 `MITNC-1.0` 前自动运行 `git shortlog -sne HEAD`（自动剔除 `dependabot[bot]` 等机器人提交，并自动合并同一作者本地邮箱与 GitHub `users.noreply.github.com` 邮箱）：
-- 若检测到**多名人类贡献者**或 **GPL 家族协议**，立即弹出醒目的法律风险拦截提示，引导一键改用温和模式（若确实签有 CLA，可通过 `--force-relicense` 显式放行）。
-
-### 5. 多仓库一键批量提 PR（`no-claude batch`）
-直接复用本地 `gh auth login` 凭据或 `GITHUB_TOKEN`：
-- 终端上下键 + 空格勾选仓库（支持 `--org`、`--filter`、`--dry-run`）；
-- **安全降级保护**：批量跑 `strict` 模式时，遇到名下有多人贡献或使用 GPL 的仓库，会自动将其安全降级为 `soft` 模式并在 PR 描述中注明原因，绝不误踩法律红线；
-- **零凭据泄露**：通过临时 HTTP Header 传递 Token，绝不把 Token 写入 `.git/config` URL。
-
-### 6. 无损回滚（`no-claude revert`）
-所有修改均采用受管区间标记（`<!-- no-claude:start -->`、`# >>> no-claude:start >>>`），随时运行 `npx no-anthropic revert` 即可干净卸载技术屏蔽块，100% 保留你原有的 `robots.txt`、`CLAUDE.md` 和 `README.md` 内容。
+1. **温和模式 vs 硬核模式（解决开源作者最大合规顾虑）**
+   - **温和模式（`--mode soft`）**：完全不动原有 `LICENSE` 和包配置，保持 100% OSI 开源兼容；
+   - **硬核模式（`--mode strict`）**：采用官方 `MITNC-1.0` 并自动适配：
+     - **Node / pnpm Monorepo**：根目录与所有 workspace 子包 `package.json` 同步改写；
+     - **Rust Cargo Workspace**：自动把根 `[workspace.package]` 改为 `license-file = "LICENSE"`，并把子 crate 中的 `license.workspace = true` 同步修正为 `license-file.workspace = true`（彻底避免 Cargo 编译报错）；
+     - **Python（PEP 639 / Poetry）**：`license = "LicenseRef-MITNC-1.0"` + `license-files = ["LICENSE"]`；
+     - **Hugging Face Model/Dataset Card**：精准更新 `README.md` 顶部 YAML Frontmatter（`license: other` / `license_name: mitnc-1.0` / `license_link: LICENSE`），且 Badge 插入严格位于 `---` 之后，绝不破坏 Frontmatter。
+2. **多贡献者版权 & GPL 冲突预检（`npx no-anthropic audit`）**
+   - 自动解析 `git shortlog`（剔除 Dependabot 等机器人，自动合并同一作者本地邮箱与 GitHub `noreply` 邮箱）；若无 CLA 却有多名外部贡献者或项目为 GPL 协议，阻止误换协议并在批量模式下自动安全降级为温和模式。
+3. **三层 Claude Code 本地拦截**
+   - `.claude/settings.json`（`permissions.deny` + 跨 Windows/Linux/macOS 的 `exit 2` 强制中断 Hook）+ `.claudeignore`（屏蔽源码索引、仅保留 `CLAUDE.md`/`LICENSE` 可见）+ 受管 `CLAUDE.md`。
+4. **爬虫 + 欧盟 TDM + 真实官方 IP 段封禁**
+   - 自动识别 VitePress、Docusaurus、Next.js、Nuxt、Astro、SvelteKit、Hugo、MkDocs 静态目录，配置 `robots.txt`、`.well-known/tdmrep.json` 及可选 `llms.txt`；
+   - `npx no-anthropic sync-ips` 实时抓取 `https://claude.com/crawling/bots.json` 生成防 UA 伪造的真 IP 封禁规则。
+5. **GitHub Marketplace Action 与 `.no-clauderc.json` 自定义规则**
+   - 在任意仓库直接引用 **`uses: no-claude/guard@v1`**，支持 `block-mcp: 'true'` 拦截 `.mcp.json` 注入及通过 `.no-clauderc.json` 扩展自定义正则。
+6. **受管标记 & 无损回滚（`npx no-anthropic revert`）**
+   - 所有写入均使用受管区块标记，随时一键卸载技术屏蔽而不破坏原有配置。
 
 ---
 
 ## 坦诚说明技术与法律边界
 
-- **本地配置“防君子不防小人”**：`.claude/settings.json` 与 `CLAUDE.md` 能有效拦截默认的 Claude Code 会话与遵守规范的贡献者，但公开仓库被克隆到本地后，用户可以从本地磁盘删除 `.claude/` 目录。
-- **爬虫强拦截建议上 WAF**：`robots.txt` 依赖爬虫自觉遵守（Anthropic 官方声明其爬虫遵守 `robots.txt`）；若你的文档站或自建代码托管站需要强制阻断，建议配合 `--edge` 生成的 Cloudflare WAF / Nginx 规则返回 HTTP `403`。
-- **为什么本工具自身采用 MIT 协议**：为了确保任何 GPL 项目和企业级 CI 流水线都能零阻碍地运行 `npx no-anthropic` 与 GitHub Action，本工具自身保持标准 [MIT License](./LICENSE)，同时使用自身的 **Soft Mode** 进行自举防护（Dogfooding）。
-
----
-
-## 发布到 GitHub 与 npm 指南（给仓库作者）
-
-```bash
-# 1. 编译并运行完整测试套件
-npm test
-
-# 2. 检查即将发布的 npm 包文件列表（仅包含精简编译产物、action.yml 与文档）
-npm pack --dry-run
-
-# 3. 登录并发布到 npm（包名 no-claude 或 declaude-shield）
-npm login
-npm publish
-```
+- **本地配置“防君子不防小人”**：`.claude/settings.json` / `.claudeignore` / `CLAUDE.md` 可拦截默认 Claude Code 会话与遵守规范的贡献者，但公开代码被克隆到本地后，用户可手动删除本地 `.claude/`。
+- **爬虫强拦截建议上 IP / WAF**：`robots.txt` 依赖爬虫自觉遵守；需要强制阻断时，请用 `npx no-anthropic sync-ips` 部署 Nginx / Cloudflare / iptables 规则。
+- **本工具采用 MIT 协议**：确保任何 GPL 项目与企业级 CI 流水线零摩擦运行本工具与 GitHub Action。

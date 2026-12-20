@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="460" viewBox="0 0 880 460" role="img" aria-label="npx no-anthropic CLI demo">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0d1117"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="110%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+
+  <rect width="880" height="460" rx="14" fill="url(#bg)" stroke="#30363d" stroke-width="1.5"/>
+
+  <!-- Titlebar -->
+  <path d="M 1 14 Q 1 1 14 1 L 866 1 Q 879 1 879 14 L 879 38 L 1 38 Z" fill="#161b22"/>
+  <line x1="1" y1="38" x2="879" y2="38" stroke="#30363d" stroke-width="1"/>
+  <circle cx="22" cy="20" r="6" fill="#ff5f56"/>
+  <circle cx="42" cy="20" r="6" fill="#ffbd2e"/>
+  <circle cx="62" cy="20" r="6" fill="#27c93f"/>
+  <text x="440" y="24" fill="#8b949e" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" text-anchor="middle">no-claude/guard — npx no-anthropic (0 dependencies)</text>
+
+  <!-- Terminal Body -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5">
+    <text x="24" y="68">
+      <tspan fill="#3fb950">$</tspan>
+      <tspan fill="#f0f6fc" font-weight="700"> npx no-anthropic</tspan>
+    </text>
+
+    <!-- Badge Banner -->
+    <rect x="24" y="84" width="98" height="22" rx="4" fill="#dc2626"/>
+    <text x="33" y="99" fill="#ffffff" font-weight="700" font-size="12.5">NO-CLAUDE</text>
+    <text x="132" y="99" fill="#f0f6fc" font-weight="700">v1.1.0</text>
+    <text x="190" y="99" fill="#8b949e">— Open-Source Shield for Repositories &amp; Maintainers</text>
+
+    <!-- Audit section -->
+    <text x="24" y="132" fill="#f0f6fc" font-weight="700">Repository Pre-Flight Audit</text>
+    <text x="255" y="132" fill="#6e7681">(~/open-llm-toolkit)</text>
+
+    <text x="38" y="156" fill="#8b949e">• Ecosystems:   <tspan fill="#58a6ff">python, node, huggingface</tspan></text>
+    <text x="38" y="178" fill="#8b949e">• Web Targets:  <tspan fill="#58a6ff">docs/public/robots.txt</tspan> <tspan fill="#6e7681">[VitePress (docs/)]</tspan></text>
+    <text x="38" y="200" fill="#8b949e">• License:      <tspan fill="#3fb950">MIT</tspan></text>
+    <text x="38" y="222" fill="#8b949e">• Contributors: <tspan fill="#d29922">4 human contributors</tspan> <tspan fill="#6e7681">[Alice (42), Bob (9), ...]</tspan></text>
+
+    <!-- Smart warning box -->
+    <rect x="24" y="238" width="832" height="32" rx="6" fill="#2d1b1b" stroke="#f85149" stroke-opacity="0.45"/>
+    <text x="38" y="258" fill="#ffa198" font-size="12.5">⚠ Legal Safety Guard: Multi-contributor repo without CLA — Soft Mode recommended to keep MIT valid!</text>
+
+    <!-- Applied status -->
+    <text x="24" y="298" fill="#3fb950" font-weight="700">✔ SHIELD APPLIED</text>
+    <text x="168" y="298" fill="#8b949e">— Mode: <tspan fill="#f0f6fc" font-weight="700">SOFT</tspan> <tspan fill="#6e7681">(OSI MIT preserved · 100% enterprise &amp; GPL safe)</tspan></text>
+
+    <text x="34" y="324"><tspan fill="#3fb950">+ created</tspan>  <tspan fill="#f0f6fc" font-weight="700">.claude/settings.json</tspan>        <tspan fill="#8b949e">— permissions.deny + cross-platform exit-2 hooks</tspan></text>
+    <text x="34" y="346"><tspan fill="#3fb950">+ created</tspan>  <tspan fill="#f0f6fc" font-weight="700">.claudeignore &amp; CLAUDE.md</tspan>    <tspan fill="#8b949e">— exclude source index + explicit halt policy</tspan></text>
+    <text x="34" y="368"><tspan fill="#3fb950">+ created</tspan>  <tspan fill="#f0f6fc" font-weight="700">docs/public/robots.txt</tspan>       <tspan fill="#8b949e">— block ClaudeBot, SearchBot, User + EU TDM</tspan></text>
+    <text x="34" y="390"><tspan fill="#3fb950">+ created</tspan>  <tspan fill="#f0f6fc" font-weight="700">.github/workflows/no-claude</tspan>  <tspan fill="#8b949e">— PR attribution &amp; shield integrity CI guard</tspan></text>
+    <text x="34" y="412"><tspan fill="#58a6ff">~ updated</tspan>  <tspan fill="#f0f6fc" font-weight="700">README.md &amp; CONTRIBUTING.md</tspan>  <tspan fill="#8b949e">— YAML frontmatter-safe badge + PR policy</tspan></text>
+
+    <text x="24" y="442" fill="#6e7681" font-size="12">Tip: Run `npx no-anthropic sync-ips --format nginx` for network-layer CIDR blocks, or `npx no-anthropic batch` for bulk PRs.</text>
+  </g>
+</svg>

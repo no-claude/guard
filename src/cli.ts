@@ -1,8 +1,10 @@
 #!/usr/bin/env node
+import fs from 'node:fs';
 import path from 'node:path';
 import {
   CiGuardMode,
   CrawlerScope,
+  IpBlockFormat,
   ProtectionMode,
   RepoAuditReport,
 } from './types.js';
@@ -19,6 +21,7 @@ import {
   processSingleRepoBatch,
   resolveGithubToken,
 } from './batch.js';
+import { fetchAnthropicBotIps, formatIpBlockRules } from './ips.js';
 import {
   c,
   printBanner,
@@ -28,7 +31,7 @@ import {
   promptSelect,
 } from './tui.js';
 
-const VERSION = '1.0.1';
+const VERSION = '1.1.0';
 
 interface ParsedArgs {
   command: string;
@@ -56,6 +59,10 @@ function parseArgs(argv: string[]): ParsedArgs {
     'no-robots',
     'no-tdm',
     'no-claude-code',
+    'no-claudeignore',
+    'contributing',
+    'llms-txt',
+    'block-mcp',
     'json',
     'warn-only',
     'require-shield',
@@ -108,6 +115,7 @@ function parseArgs(argv: string[]): ParsedArgs {
     'undo',
     'check-pr',
     'batch',
+    'sync-ips',
     'help',
   ]);
 
@@ -132,13 +140,16 @@ function printHelp(): void {
     `    ${c.cyan('audit')}       Pre-flight check: license, OSI/GPL risks, git contributors & exposure`
   );
   console.log(
-    `    ${c.cyan('status')}      Show active protection layers in the current repository`
+    `    ${c.cyan('status')}      Show all active protection layers in the current repository`
   );
   console.log(
-    `    ${c.cyan('batch')}       Select multiple GitHub repositories and open shield PRs in bulk`
+    `    ${c.cyan('batch')}       Select multiple GitHub repos and open/update shield PRs in bulk`
   );
   console.log(
-    `    ${c.cyan('check-pr')}    Scan git commits & PR metadata for Claude attribution (for CI/hooks)`
+    `    ${c.cyan('sync-ips')}    Fetch Anthropic's live crawler IP CIDRs -> Nginx/Cloudflare/Caddy/iptables`
+  );
+  console.log(
+    `    ${c.cyan('check-pr')}    Scan git commits, PR metadata, & MCP configs for Claude attribution`
   );
   console.log(
     `    ${c.cyan('revert')}      Cleanly remove no-claude technical blocks & badges`
@@ -149,7 +160,7 @@ function printHelp(): void {
     `    ${c.yellow('--mode <soft|strict>')}     ${c.bold('soft')}: keep OSI open-source license, block crawlers & Claude Code`
   );
   console.log(
-    `                             ${c.bold('strict')}: switch LICENSE & manifests to MITNC-1.0 + full technical block`
+    `                             ${c.bold('strict')}: switch LICENSE, workspaces & HF cards to MITNC-1.0 + full block`
   );
   console.log(
     `    ${c.yellow('--author "<name>"')}        Copyright holder for MITNC-1.0 (auto-detected by default)`
@@ -167,6 +178,12 @@ function printHelp(): void {
     `    ${c.yellow('--edge')}                   Generate Cloudflare WAF / Nginx / Apache / Vercel block rules`
   );
   console.log(
+    `    ${c.yellow('--contributing')}           Create/update CONTRIBUTING.md with anti-Claude PR policy`
+  );
+  console.log(
+    `    ${c.yellow('--llms-txt')}               Create/update llms.txt with Anthropic/Claude opt-out`
+  );
+  console.log(
     `    ${c.yellow('--force-relicense')}        Override multi-contributor / GPL safety block in strict mode`
   );
   console.log(
@@ -177,6 +194,14 @@ function printHelp(): void {
   );
   console.log(
     `    ${c.yellow('--dir <path>')}             Target repository directory (default: current directory)`
+  );
+  console.log('');
+  console.log(`  ${c.bold('SYNC-IPS OPTIONS')}`);
+  console.log(
+    `    ${c.yellow('--format <nginx|cloudflare|caddy|apache|iptables|plain|json>')}  Output rule format`
+  );
+  console.log(
+    `    ${c.yellow('--out <filepath>')}         Write generated IP rules directly to a file`
   );
   console.log('');
   console.log(`  ${c.bold('BATCH OPTIONS')}`);
@@ -195,8 +220,9 @@ function printHelp(): void {
   console.log('');
   console.log(`  ${c.bold('EXAMPLES')}`);
   console.log(`    $ npx no-anthropic`);
-  console.log(`    $ npx no-anthropic --mode soft --edge -y`);
+  console.log(`    $ npx no-anthropic --mode soft --edge --contributing -y`);
   console.log(`    $ npx no-anthropic --mode strict --author "Jane Doe" -y`);
+  console.log(`    $ npx no-anthropic sync-ips --format nginx --out /etc/nginx/conf.d/block-anthropic.conf`);
   console.log(`    $ npx no-anthropic batch --mode soft --dry-run`);
   console.log('');
 }
@@ -265,6 +291,11 @@ function printStatusChecklist(audit: RepoAuditReport): void {
     'permissions.deny + exit-2 UserPromptSubmit/PreToolUse hooks'
   );
   row(
+    L.claudeIgnore,
+    'Workspace Indexing Block (.claudeignore)',
+    'Excludes source files while keeping CLAUDE.md & LICENSE visible'
+  );
+  row(
     L.claudeMd,
     'Agent Policy Notice (CLAUDE.md)',
     'Explicit halt directive & contributor policy'
@@ -280,6 +311,16 @@ function printStatusChecklist(audit: RepoAuditReport): void {
     'EU Directive 2019/790 Article 4(3) machine-readable reservation'
   );
   row(
+    L.llmsTxt,
+    'LLM Indexing Directive (llms.txt)',
+    'Explicit Anthropic opt-out in llms.txt'
+  );
+  row(
+    L.contributingMd,
+    'Contributor PR Policy (CONTRIBUTING.md)',
+    'Documents prohibition on Claude-authored pull requests'
+  );
+  row(
     L.githubAction,
     'GitHub Action PR & Integrity Guard',
     '.github/workflows/no-claude.yml'
@@ -293,6 +334,11 @@ function printStatusChecklist(audit: RepoAuditReport): void {
     L.edgeConfigs,
     'Edge / Server WAF Rules',
     '.no-claude/edge-blocking-rules.md (Cloudflare, Nginx, Apache, Vercel)'
+  );
+  row(
+    L.customConfig,
+    'Project Policy Config (.no-clauderc.json)',
+    'Custom regex patterns, MCP config guard, and defaults'
   );
   row(
     L.mitncLicense,
@@ -318,7 +364,7 @@ async function runInitCommand(flags: Record<string, string | boolean>): Promise<
   const audit = auditRepository(rootDir);
   printAuditSummary(audit);
 
-  let mode: ProtectionMode = 'soft';
+  let mode: ProtectionMode = audit.config?.mode || 'soft';
   let author =
     typeof flags.author === 'string'
       ? flags.author
@@ -328,14 +374,18 @@ async function runInitCommand(flags: Record<string, string | boolean>): Promise<
       ? flags.year
       : audit.license.detectedCopyrightYear || String(new Date().getFullYear());
   let crawlerScope: CrawlerScope =
-    flags.crawlers === 'training-only' ? 'training-only' : 'all';
+    flags.crawlers === 'training-only'
+      ? 'training-only'
+      : audit.config?.crawlerScope || 'all';
   let ciGuard: CiGuardMode =
     flags['ci-mode'] === 'warn'
       ? 'warn'
       : flags['ci-mode'] === 'off'
         ? 'off'
-        : 'block';
-  let edgeSnippets = Boolean(flags.edge);
+        : audit.config?.ciGuard || 'block';
+  let edgeSnippets = Boolean(flags.edge ?? audit.config?.edgeSnippets);
+  let contributing = Boolean(flags.contributing ?? audit.config?.contributing);
+  let llmsTxt = Boolean(flags['llms-txt'] ?? audit.config?.llmsTxt);
   let forceRelicense = Boolean(flags['force-relicense']);
 
   if (typeof flags.mode === 'string') {
@@ -361,7 +411,7 @@ async function runInitCommand(flags: Record<string, string | boolean>): Promise<
           label: `Strict Mode — Switch to MIT + NO CLAUDE License (MITNC-1.0)${
             hasHighRelicenseRisk ? ' [⚠️ Legal Warning Detected]' : ''
           }`,
-          hint: 'Rewrites LICENSE & package manifests (package.json/Cargo.toml/pyproject.toml) to MITNC-1.0 + full technical block.',
+          hint: 'Rewrites LICENSE, monorepo manifests, & Hugging Face cards to MITNC-1.0 + full technical block.',
         },
       ],
       0
@@ -369,9 +419,7 @@ async function runInitCommand(flags: Record<string, string | boolean>): Promise<
 
     if (mode === 'strict') {
       console.log('');
-      console.log(
-        `  ${c.yellow('⚠  OSI & Enterprise Compliance Notice:')}`
-      );
+      console.log(`  ${c.yellow('⚠  OSI & Enterprise Compliance Notice:')}`);
       console.log(
         `     ${c.dim(
           'MITNC-1.0 excludes a specific company (Anthropic), making it a "Source-Available" license rather than OSI-approved'
@@ -484,8 +532,11 @@ async function runInitCommand(flags: Record<string, string | boolean>): Promise<
     year,
     crawlerScope,
     claudeCodeBlock: !flags['no-claude-code'],
+    claudeIgnore: !flags['no-claudeignore'],
     robotsBlock: !flags['no-robots'],
     tdmRep: !flags['no-tdm'],
+    llmsTxt,
+    contributing,
     edgeSnippets,
     ciGuard,
     readmeBadge: !flags['no-badge'],
@@ -521,12 +572,12 @@ async function runInitCommand(flags: Record<string, string | boolean>): Promise<
   console.log('');
   console.log(
     `  ${c.dim(
-      'Transparency Note: .claude/settings.json and CLAUDE.md enforce client-side guardrails in compliant tools;'
+      'Tip: Run `npx no-anthropic sync-ips --format nginx` (or cloudflare/caddy/iptables) to generate'
     )}`
   );
   console.log(
     `  ${c.dim(
-      'for public websites & docs, deploy edge WAF rules (.no-claude/edge-blocking-rules.md) for hard HTTP 403 blocking.'
+      'network-layer IP blocks from Anthropic\'s official published CIDR list (https://claude.com/crawling/bots.json).'
     )}`
   );
   console.log('');
@@ -618,6 +669,7 @@ async function runCheckPrCommand(flags: Record<string, string | boolean>): Promi
     prBody: typeof flags['pr-body'] === 'string' ? flags['pr-body'] : undefined,
     requireShieldFiles: Boolean(flags['require-shield']),
     requireMitnc: Boolean(flags['require-mitnc']),
+    blockMcpConfig: flags['block-mcp'] ? true : undefined,
   });
 
   if (flags.json) {
@@ -627,9 +679,7 @@ async function runCheckPrCommand(flags: Record<string, string | boolean>): Promi
       `${c.green('✔ [no-claude]')} Passed: No Anthropic/Claude attribution detected.`
     );
   } else {
-    console.error(
-      `${c.red('✖ [no-claude]')} Policy check failed:`
-    );
+    console.error(`${c.red('✖ [no-claude]')} Policy check failed:`);
     for (const issue of res.commitIssues) {
       console.error(
         `  • Commit ${issue.sha.slice(0, 7)} ("${issue.subject}") matched ${issue.matchedIndicator}`
@@ -637,6 +687,9 @@ async function runCheckPrCommand(flags: Record<string, string | boolean>): Promi
     }
     for (const b of res.bodyIssues) {
       console.error(`  • ${b}`);
+    }
+    for (const f of res.fileIssues) {
+      console.error(`  • ${f}`);
     }
     for (const m of res.missingShieldLayers) {
       console.error(`  • Missing required shield file: ${m}`);
@@ -648,6 +701,40 @@ async function runCheckPrCommand(flags: Record<string, string | boolean>): Promi
   }
 }
 
+async function runSyncIpsCommand(flags: Record<string, string | boolean>): Promise<void> {
+  const allowed: IpBlockFormat[] = [
+    'nginx',
+    'cloudflare',
+    'caddy',
+    'apache',
+    'iptables',
+    'plain',
+    'json',
+  ];
+  const rawFormat =
+    typeof flags.format === 'string' ? flags.format.toLowerCase() : 'nginx';
+  if (!allowed.includes(rawFormat as IpBlockFormat)) {
+    throw new Error(
+      `Unsupported --format "${rawFormat}". Expected one of: ${allowed.join(', ')}`
+    );
+  }
+  const format = rawFormat as IpBlockFormat;
+
+  const feed = await fetchAnthropicBotIps();
+  const output = formatIpBlockRules(feed, format);
+
+  if (typeof flags.out === 'string' && flags.out.trim()) {
+    const outPath = path.resolve(flags.out.trim());
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    fs.writeFileSync(outPath, output, 'utf8');
+    console.log(
+      `${c.green('✔')} Synced ${feed.ipv4.length + feed.ipv6.length} Anthropic CIDR ranges (${format}) -> ${c.bold(outPath)}`
+    );
+  } else {
+    process.stdout.write(output);
+  }
+}
+
 async function runBatchCommand(flags: Record<string, string | boolean>): Promise<void> {
   printBanner(VERSION);
 
@@ -656,7 +743,7 @@ async function runBatchCommand(flags: Record<string, string | boolean>): Promise
   );
   if (!token) {
     throw new Error(
-      'GitHub authentication required for `no-claude batch`.\n' +
+      'GitHub authentication required for `no-anthropic batch`.\n' +
         'Authenticate with GitHub CLI (`gh auth login`), set `GITHUB_TOKEN`, or pass `--token <pat>`.'
     );
   }
@@ -672,7 +759,9 @@ async function runBatchCommand(flags: Record<string, string | boolean>): Promise
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
-    console.log(`  ${c.dim(`Fetching metadata for ${names.length} specified repo(s)...`)}`);
+    console.log(
+      `  ${c.dim(`Fetching metadata for ${names.length} specified repo(s)...`)}`
+    );
     for (const fullName of names) {
       selectedRepos.push(await fetchSpecificRepo(fullName, token));
     }
@@ -728,7 +817,7 @@ async function runBatchCommand(flags: Record<string, string | boolean>): Promise
         {
           value: 'soft',
           label: 'Soft Mode — Keep existing open-source licenses (Safest for batch)',
-          hint: 'Adds robots.txt, EU TDM, .claude/settings.json, CLAUDE.md, and CI PR guard.',
+          hint: 'Adds robots.txt, EU TDM, .claude/settings.json, .claudeignore, CLAUDE.md, and CI PR guard.',
         },
         {
           value: 'strict',
@@ -743,7 +832,7 @@ async function runBatchCommand(flags: Record<string, string | boolean>): Promise
   if (!dryRun && process.stdin.isTTY && !flags.yes && !flags.y) {
     console.log('');
     const ok = await promptConfirm(
-      `Ready to clone, apply ${mode.toUpperCase()} shield, and open Pull Requests on ${selectedRepos.length} repo(s)?`,
+      `Ready to clone, apply ${mode.toUpperCase()} shield, and open/update Pull Requests on ${selectedRepos.length} repo(s)?`,
       true
     );
     if (!ok) {
@@ -781,7 +870,7 @@ async function runBatchCommand(flags: Record<string, string | boolean>): Promise
     });
     outcomes.push(outcome);
 
-    if (outcome.status === 'pr-created') {
+    if (outcome.status === 'pr-created' || outcome.status === 'pr-updated') {
       console.log(`${c.green('✔')} ${outcome.message}`);
     } else if (outcome.status === 'dry-run') {
       console.log(`${c.yellow('◎')} ${outcome.message}`);
@@ -793,6 +882,7 @@ async function runBatchCommand(flags: Record<string, string | boolean>): Promise
   }
 
   const createdCount = outcomes.filter((o) => o.status === 'pr-created').length;
+  const updatedCount = outcomes.filter((o) => o.status === 'pr-updated').length;
   const dryCount = outcomes.filter((o) => o.status === 'dry-run').length;
   const skippedCount = outcomes.filter((o) => o.status === 'skipped').length;
   const failedCount = outcomes.filter((o) => o.status === 'failed').length;
@@ -800,7 +890,9 @@ async function runBatchCommand(flags: Record<string, string | boolean>): Promise
   console.log('');
   console.log(
     `  ${c.bold('Batch Summary:')} ${
-      dryRun ? `${dryCount} previewed` : `${createdCount} PR(s) opened`
+      dryRun
+        ? `${dryCount} previewed`
+        : `${createdCount} PR(s) opened, ${updatedCount} updated`
     }, ${skippedCount} skipped, ${failedCount} failed.`
   );
   console.log('');
@@ -836,6 +928,9 @@ async function main(): Promise<void> {
       break;
     case 'check-pr':
       await runCheckPrCommand(flags);
+      break;
+    case 'sync-ips':
+      await runSyncIpsCommand(flags);
       break;
     case 'batch':
       await runBatchCommand(flags);

@@ -6,6 +6,7 @@ import {
   ContributorInfo,
   DetectedEcosystem,
   LicenseAudit,
+  NoClaudeConfig,
   RelicenseRisk,
   RepoAuditReport,
   WebTarget,
@@ -51,6 +52,20 @@ function safeGit(rootDir: string, args: string[]): string | null {
   } catch {
     return null;
   }
+}
+
+export function loadProjectConfig(rootDir: string): NoClaudeConfig | null {
+  const cfgPath = path.join(rootDir, '.no-clauderc.json');
+  if (!fs.existsSync(cfgPath)) return null;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    if (parsed && typeof parsed === 'object') {
+      return parsed as NoClaudeConfig;
+    }
+  } catch {
+    // Ignore invalid JSON; surface cleanly if needed
+  }
+  return null;
 }
 
 export function detectGitAuthorName(rootDir: string): string | null {
@@ -111,6 +126,15 @@ export function getHumanContributors(rootDir: string): ContributorInfo[] {
   return merged;
 }
 
+export function isHuggingFaceCardReadme(readmeContent: string): boolean {
+  const fmMatch = readmeContent.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  if (!fmMatch) return false;
+  const fm = fmMatch[1];
+  return /^\s*(?:datasets|pipeline_tag|task_categories|base_model|library_name|model-index|widget|license_name)\s*:/m.test(
+    fm
+  );
+}
+
 export function detectEcosystems(rootDir: string): DetectedEcosystem[] {
   const ecosystems: DetectedEcosystem[] = [];
   const exists = (rel: string) => fs.existsSync(path.join(rootDir, rel));
@@ -128,6 +152,18 @@ export function detectEcosystems(rootDir: string): DetectedEcosystem[] {
     }
   } catch {
     // ignore
+  }
+
+  const readmePath = path.join(rootDir, 'README.md');
+  if (fs.existsSync(readmePath)) {
+    try {
+      const content = fs.readFileSync(readmePath, 'utf8');
+      if (isHuggingFaceCardReadme(content)) {
+        ecosystems.push('huggingface');
+      }
+    } catch {
+      // ignore
+    }
   }
 
   if (detectWebTargets(rootDir, false).length > 0) {
@@ -157,12 +193,14 @@ export function detectWebTargets(
       framework: 'VitePress (docs/)',
       robotsPath: 'docs/public/robots.txt',
       wellKnownDir: 'docs/public/.well-known',
+      staticRootDir: 'docs/public',
     });
   } else if (exists('.vitepress')) {
     targets.push({
       framework: 'VitePress',
       robotsPath: 'public/robots.txt',
       wellKnownDir: 'public/.well-known',
+      staticRootDir: 'public',
     });
   }
 
@@ -171,6 +209,7 @@ export function detectWebTargets(
       framework: 'Docusaurus',
       robotsPath: 'static/robots.txt',
       wellKnownDir: 'static/.well-known',
+      staticRootDir: 'static',
     });
   }
 
@@ -179,54 +218,73 @@ export function detectWebTargets(
       framework: 'Next.js',
       robotsPath: 'public/robots.txt',
       wellKnownDir: 'public/.well-known',
+      staticRootDir: 'public',
     });
   } else if (hasAnyFile(['nuxt.config.'])) {
     targets.push({
       framework: 'Nuxt',
       robotsPath: 'public/robots.txt',
       wellKnownDir: 'public/.well-known',
+      staticRootDir: 'public',
     });
   } else if (hasAnyFile(['astro.config.'])) {
     targets.push({
       framework: 'Astro',
       robotsPath: 'public/robots.txt',
       wellKnownDir: 'public/.well-known',
+      staticRootDir: 'public',
     });
   } else if (hasAnyFile(['vite.config.']) && exists('public')) {
     targets.push({
       framework: 'Vite',
       robotsPath: 'public/robots.txt',
       wellKnownDir: 'public/.well-known',
+      staticRootDir: 'public',
     });
   } else if (hasAnyFile(['svelte.config.'])) {
     targets.push({
       framework: 'SvelteKit',
       robotsPath: 'static/robots.txt',
       wellKnownDir: 'static/.well-known',
+      staticRootDir: 'static',
     });
-  } else if (exists('hugo.toml') || exists('hugo.yaml') || exists('hugo.json')) {
+  } else if (
+    exists('hugo.toml') ||
+    exists('hugo.yaml') ||
+    exists('hugo.json')
+  ) {
     targets.push({
       framework: 'Hugo',
       robotsPath: 'static/robots.txt',
       wellKnownDir: 'static/.well-known',
+      staticRootDir: 'static',
     });
   } else if (exists('mkdocs.yml') || exists('mkdocs.yaml')) {
     targets.push({
       framework: 'MkDocs',
       robotsPath: 'docs/robots.txt',
       wellKnownDir: 'docs/.well-known',
+      staticRootDir: 'docs',
     });
-  } else if (exists('public') && fs.statSync(path.join(rootDir, 'public')).isDirectory()) {
+  } else if (
+    exists('public') &&
+    fs.statSync(path.join(rootDir, 'public')).isDirectory()
+  ) {
     targets.push({
       framework: 'Static / public/',
       robotsPath: 'public/robots.txt',
       wellKnownDir: 'public/.well-known',
+      staticRootDir: 'public',
     });
-  } else if (exists('static') && fs.statSync(path.join(rootDir, 'static')).isDirectory()) {
+  } else if (
+    exists('static') &&
+    fs.statSync(path.join(rootDir, 'static')).isDirectory()
+  ) {
     targets.push({
       framework: 'Static / static/',
       robotsPath: 'static/robots.txt',
       wellKnownDir: 'static/.well-known',
+      staticRootDir: 'static',
     });
   }
 
@@ -243,6 +301,7 @@ export function detectWebTargets(
       framework: 'Repository Root / GitHub Pages',
       robotsPath: 'robots.txt',
       wellKnownDir: '.well-known',
+      staticRootDir: '.',
     });
   }
 
@@ -264,7 +323,10 @@ function extractManifestFallbackMeta(rootDir: string): {
         licenseId = pkg.license.trim();
       }
       if (typeof pkg.author === 'string' && pkg.author.trim()) {
-        author = pkg.author.replace(/<[^>]+>/g, '').replace(/\([^)]+\)/g, '').trim();
+        author = pkg.author
+          .replace(/<[^>]+>/g, '')
+          .replace(/\([^)]+\)/g, '')
+          .trim();
       } else if (pkg.author && typeof pkg.author.name === 'string') {
         author = pkg.author.name.trim();
       }
@@ -310,6 +372,29 @@ function extractManifestFallbackMeta(rootDir: string): {
       }
     } catch {
       // ignore
+    }
+  }
+
+  // Fallback for Hugging Face README YAML frontmatter
+  if (!licenseId) {
+    const readmePath = path.join(rootDir, 'README.md');
+    if (fs.existsSync(readmePath)) {
+      try {
+        const raw = fs.readFileSync(readmePath, 'utf8');
+        const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+        if (fmMatch) {
+          const fm = fmMatch[1];
+          const licName = fm.match(/^\s*license_name\s*:\s*["']?([^"'\r\n]+)["']?/m);
+          const lic = fm.match(/^\s*license\s*:\s*["']?([^"'\r\n]+)["']?/m);
+          if (licName && /mitnc/i.test(licName[1])) {
+            licenseId = 'LicenseRef-MITNC-1.0';
+          } else if (lic) {
+            licenseId = lic[1].trim();
+          }
+        }
+      } catch {
+        // ignore
+      }
     }
   }
 
@@ -381,6 +466,11 @@ export function detectActiveLayers(
     (claudeSettingsRaw.includes('"Read(**)"') &&
       claudeSettingsRaw.includes('"Edit(**)"'));
 
+  const claudeIgnoreRaw = readSafe('.claudeignore');
+  const claudeIgnore =
+    claudeIgnoreRaw.includes('no-claude:start') ||
+    /^\*$/m.test(claudeIgnoreRaw);
+
   const claudeMdRaw = readSafe('CLAUDE.md');
   const claudeMd =
     claudeMdRaw.includes('<!-- no-claude:start -->') ||
@@ -390,7 +480,8 @@ export function detectActiveLayers(
     const content = readSafe(t.robotsPath);
     return (
       content.includes('no-claude:start') ||
-      (/User-agent:\s*ClaudeBot/i.test(content) && /Disallow:\s*\//i.test(content))
+      (/User-agent:\s*ClaudeBot/i.test(content) &&
+        /Disallow:\s*\//i.test(content))
     );
   });
 
@@ -398,24 +489,42 @@ export function detectActiveLayers(
     exists(path.posix.join(t.wellKnownDir, 'tdmrep.json'))
   );
 
+  const llmsTxt = webTargets.some((t) => {
+    const rel =
+      t.staticRootDir === '.'
+        ? 'llms.txt'
+        : path.posix.join(t.staticRootDir, 'llms.txt');
+    return readSafe(rel).includes('no-claude:start');
+  });
+
+  const contributingRaw = readSafe('CONTRIBUTING.md');
+  const contributingMd = contributingRaw.includes('no-claude:start');
+
   const edgeConfigs = exists('.no-claude/edge-blocking-rules.md');
   const githubAction = exists('.github/workflows/no-claude.yml');
 
   const readmeCandidates = ['README.md', 'readme.md', 'README.MD'];
-  const readmeRaw = readmeCandidates.map(readSafe).find((s) => s.length > 0) || '';
+  const readmeRaw =
+    readmeCandidates.map(readSafe).find((s) => s.length > 0) || '';
   const readmeBadge =
     readmeRaw.includes('no-claude-badge:start') ||
     readmeRaw.includes('License-MITNC--1.0');
 
+  const customConfig = exists('.no-clauderc.json');
+
   return {
     mitncLicense: isAlreadyMitnc,
     claudeSettings,
+    claudeIgnore,
     claudeMd,
     robotsTxt,
     tdmRep,
+    llmsTxt,
+    contributingMd,
     edgeConfigs,
     githubAction,
     readmeBadge,
+    customConfig,
   };
 }
 
@@ -436,6 +545,7 @@ export function auditRepository(rootDir: string): RepoAuditReport {
     webTargets,
     license.isAlreadyMitnc
   );
+  const config = loadProjectConfig(resolvedRoot);
 
   const relicenseRisks: RelicenseRisk[] = [
     {
@@ -492,5 +602,6 @@ export function auditRepository(rootDir: string): RepoAuditReport {
     hasMultipleHumanContributors,
     relicenseRisks,
     activeLayers,
+    config,
   };
 }

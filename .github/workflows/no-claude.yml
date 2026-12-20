@@ -36,20 +36,29 @@ jobs:
           const expectMitnc = process.env.EXPECT_MITNC === 'true';
           const findings = [];
 
+          let rc = {};
+          if (fs.existsSync('.no-clauderc.json')) {
+            try { rc = JSON.parse(fs.readFileSync('.no-clauderc.json', 'utf8')); } catch {}
+          }
+
           const patterns = [
             /Co-Authored-By:\s*Claude/i,
             /noreply@anthropic\.com/i,
             /Generated with \[?Claude Code\]?/i,
-            /🤖 Generated with Claude/i,
+            /🤖\s*Generated with Claude/i,
           ];
+          if (Array.isArray(rc.extraPatterns)) {
+            for (const p of rc.extraPatterns) {
+              try { patterns.push(new RegExp(p, 'i')); } catch {}
+            }
+          }
 
           const base = process.env.BASE_SHA;
           const head = process.env.HEAD_SHA || 'HEAD';
-          const range = base ? `${base}..${head}` : '-n 1';
 
           try {
             const args = base
-              ? ['log', range, '--format=%H%x1f%an <%ae>%x1f%B%x1e']
+              ? ['log', `${base}..${head}`, '--format=%H%x1f%an <%ae>%x1f%B%x1e']
               : ['log', '-n', '1', '--format=%H%x1f%an <%ae>%x1f%B%x1e'];
             const log = execFileSync('git', args, { encoding: 'utf8' });
             for (const entry of log.split('\x1e')) {
@@ -73,6 +82,18 @@ jobs:
               findings.push(`Pull request title/description contains Claude Code attribution (${rx})`);
               break;
             }
+          }
+
+          if (rc.blockMcpConfig && base) {
+            try {
+              const changed = execFileSync('git', ['diff', '--name-only', `${base}..${head}`], { encoding: 'utf8' })
+                .split(/\r?\n/).filter(Boolean);
+              for (const f of changed) {
+                if (/(^|\/)\.mcp\.json$|(^|\/)\.claude\/settings\.local\.json$/i.test(f)) {
+                  findings.push(`PR modifies blocked agent config file: ${f}`);
+                }
+              }
+            } catch {}
           }
 
           if (!fs.existsSync('.claude/settings.json') || !fs.existsSync('CLAUDE.md')) {

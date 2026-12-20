@@ -19,6 +19,10 @@ inputs:
     description: 'Verify that LICENSE uses MITNC-1.0 (enable only if your repository uses Strict Mode).'
     required: false
     default: 'false'
+  block-mcp:
+    description: 'Block PRs that add or modify .mcp.json or .claude/settings.local.json (also configurable via .no-clauderc.json).'
+    required: false
+    default: 'false'
 
 runs:
   using: 'composite'
@@ -29,6 +33,7 @@ runs:
         INPUT_MODE: ${{ inputs.mode }}
         INPUT_REQUIRE_SHIELD: ${{ inputs.require-shield }}
         INPUT_REQUIRE_MITNC: ${{ inputs.require-mitnc }}
+        INPUT_BLOCK_MCP: ${{ inputs.block-mcp }}
         PR_TITLE: ${{ github.event.pull_request.title || '' }}
         PR_BODY: ${{ github.event.pull_request.body || '' }}
         BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
@@ -43,12 +48,24 @@ runs:
         const reqMitnc = process.env.INPUT_REQUIRE_MITNC === 'true';
         const findings = [];
 
+        let rc = {};
+        if (fs.existsSync('.no-clauderc.json')) {
+          try { rc = JSON.parse(fs.readFileSync('.no-clauderc.json', 'utf8')); } catch {}
+        }
+
+        const blockMcp = process.env.INPUT_BLOCK_MCP === 'true' || Boolean(rc.blockMcpConfig);
+
         const patterns = [
           /Co-Authored-By:\s*Claude/i,
           /noreply@anthropic\.com/i,
           /Generated with \[?Claude Code\]?/i,
           /🤖\s*Generated with Claude/i,
         ];
+        if (Array.isArray(rc.extraPatterns)) {
+          for (const p of rc.extraPatterns) {
+            try { patterns.push(new RegExp(p, 'i')); } catch {}
+          }
+        }
 
         const base = process.env.BASE_SHA;
         const head = process.env.HEAD_SHA || 'HEAD';
@@ -79,6 +96,18 @@ runs:
             findings.push(`Pull request title/description contains Claude Code attribution (${rx})`);
             break;
           }
+        }
+
+        if (blockMcp && base) {
+          try {
+            const changed = execFileSync('git', ['diff', '--name-only', `${base}..${head}`], { encoding: 'utf8' })
+              .split(/\r?\n/).filter(Boolean);
+            for (const f of changed) {
+              if (/(^|\/)\.mcp\.json$|(^|\/)\.claude\/settings\.local\.json$/i.test(f)) {
+                findings.push(`PR modifies blocked agent config file: ${f}`);
+              }
+            }
+          } catch {}
         }
 
         if (reqShield && (!fs.existsSync('.claude/settings.json') || !fs.existsSync('CLAUDE.md'))) {

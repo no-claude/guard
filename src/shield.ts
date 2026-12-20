@@ -9,18 +9,22 @@ import {
   FileChange,
   ProtectionMode,
 } from './types.js';
-import { auditRepository } from './audit.js';
+import { auditRepository, loadProjectConfig } from './audit.js';
 import { renderMitncLicense } from './licenses.js';
 import { updateAllManifestsForMitnc } from './manifests.js';
 import {
+  applyClaudeIgnore,
   applyClaudeMd,
   applyClaudeSettings,
+  applyContributingPolicy,
   applyEdgeSnippets,
   applyGithubWorkflow,
   applyReadmeBadge,
   applyRobotsAndTdm,
+  revertClaudeIgnore,
   revertClaudeMd,
   revertClaudeSettings,
+  revertContributingPolicy,
   revertEdgeSnippets,
   revertGithubWorkflow,
   revertReadmeBadge,
@@ -53,6 +57,7 @@ export function applyShield(options: ExtendedApplyOptions): ApplyResult {
   const rootDir = path.resolve(options.rootDir);
   const dryRun = Boolean(options.dryRun);
   const audit = auditRepository(rootDir);
+  const rc = audit.config || {};
 
   const changes: FileChange[] = [];
   const warnings: string[] = [];
@@ -79,7 +84,7 @@ export function applyShield(options: ExtendedApplyOptions): ApplyResult {
     }
   }
 
-  // 1. Strict Mode: Write MITNC-1.0 LICENSE & update package manifests
+  // 1. Strict Mode: Write MITNC-1.0 LICENSE & update package manifests (including workspaces & HF cards)
   if (modeApplied === 'strict') {
     warnings.push(
       'Notice: MITNC-1.0 is a Source-Available license (not OSI-approved Open Source) and is incompatible with GPL.'
@@ -121,17 +126,32 @@ export function applyShield(options: ExtendedApplyOptions): ApplyResult {
     changes.push(...manifestChanges);
   }
 
-  // 2. Claude Code Blocker (.claude/settings.json + CLAUDE.md)
+  // 2. Claude Code Blocker (.claude/settings.json + .claudeignore + CLAUDE.md)
   if (options.claudeCodeBlock !== false) {
     changes.push(applyClaudeSettings(rootDir, dryRun));
+    if ((options.claudeIgnore ?? rc.claudeIgnore) !== false) {
+      changes.push(applyClaudeIgnore(rootDir, dryRun));
+    }
     changes.push(applyClaudeMd(rootDir, modeApplied, dryRun));
   }
 
-  // 3. Web & Docs Crawler Block (robots.txt + .well-known/tdmrep.json)
+  // 3. CONTRIBUTING.md policy (updates existing CONTRIBUTING.md automatically, or creates when enabled)
+  const contribChange = applyContributingPolicy(
+    rootDir,
+    modeApplied,
+    Boolean(options.contributing ?? rc.contributing),
+    dryRun
+  );
+  if (contribChange) {
+    changes.push(contribChange);
+  }
+
+  // 4. Web & Docs Crawler Block (robots.txt + .well-known/tdmrep.json + optional llms.txt)
   const enableRobots = options.robotsBlock !== false;
   const enableTdm = options.tdmRep !== false;
-  if (enableRobots || enableTdm) {
-    const scope = options.crawlerScope || 'all';
+  const enableLlmsTxt = Boolean(options.llmsTxt ?? rc.llmsTxt);
+  if (enableRobots || enableTdm || enableLlmsTxt) {
+    const scope = options.crawlerScope || rc.crawlerScope || 'all';
     changes.push(
       ...applyRobotsAndTdm(
         rootDir,
@@ -139,25 +159,26 @@ export function applyShield(options: ExtendedApplyOptions): ApplyResult {
         scope,
         enableRobots,
         enableTdm,
+        enableLlmsTxt,
         dryRun
       )
     );
   }
 
-  // 4. Optional Edge WAF / Server Blocking Snippets
-  if (options.edgeSnippets) {
+  // 5. Optional Edge WAF / Server Blocking Snippets
+  if (options.edgeSnippets ?? rc.edgeSnippets) {
     changes.push(applyEdgeSnippets(rootDir, dryRun));
   }
 
-  // 5. GitHub Action CI Guard
-  const ciMode = options.ciGuard ?? 'block';
+  // 6. GitHub Action CI Guard
+  const ciMode = options.ciGuard ?? rc.ciGuard ?? 'block';
   const wfChange = applyGithubWorkflow(rootDir, ciMode, modeApplied, dryRun);
   if (wfChange) {
     changes.push(wfChange);
   }
 
-  // 6. README Badge
-  if (options.readmeBadge !== false) {
+  // 7. README Badge (frontmatter-safe)
+  if ((options.readmeBadge ?? rc.readmeBadge) !== false) {
     const badgeChange = applyReadmeBadge(rootDir, modeApplied, dryRun);
     if (badgeChange) {
       changes.push(badgeChange);
@@ -176,7 +197,6 @@ export function applyShield(options: ExtendedApplyOptions): ApplyResult {
 
 /**
  * Cleanly reverts technical blocks managed by no-claude.
- * Note: Does not guess/overwrite LICENSE back automatically (advises `git checkout LICENSE` if strict mode was used).
  */
 export function revertShield(
   rootDir: string,
@@ -189,7 +209,9 @@ export function revertShield(
 
   for (const c of [
     revertClaudeSettings(resolved, dryRun),
+    revertClaudeIgnore(resolved, dryRun),
     revertClaudeMd(resolved, dryRun),
+    revertContributingPolicy(resolved, dryRun),
     ...revertRobotsAndTdm(resolved, audit.webTargets, dryRun),
     revertEdgeSnippets(resolved, dryRun),
     revertGithubWorkflow(resolved, dryRun),
@@ -235,13 +257,33 @@ export interface CheckPrOptions {
   prBody?: string;
   requireShieldFiles?: boolean;
   requireMitnc?: boolean;
+  blockMcpConfig?: boolean;
+  extraPatterns?: string[];
 }
 
 export function checkPr(options: CheckPrOptions): CheckPrResult {
   const rootDir = path.resolve(options.rootDir);
+  const rc = loadProjectConfig(rootDir) || {};
   const commitIssues: CommitCheckIssue[] = [];
   const bodyIssues: string[] = [];
+  const fileIssues: string[] = [];
   const missingShieldLayers: string[] = [];
+
+  const patterns = [...CLAUDE_ATTRIBUTION_PATTERNS];
+  const mergedExtras = [
+    ...(rc.extraPatterns || []),
+    ...(options.extraPatterns || []),
+  ];
+  for (const rawPattern of mergedExtras) {
+    try {
+      patterns.push({
+        label: `Custom pattern /${rawPattern}/i`,
+        regex: new RegExp(rawPattern, 'i'),
+      });
+    } catch {
+      // ignore invalid user regex
+    }
+  }
 
   try {
     const args = options.baseRef
@@ -267,7 +309,7 @@ export function checkPr(options: CheckPrOptions): CheckPrResult {
       if (!record.trim()) continue;
       const [sha, author, subject, body] = record.trim().split('\x1f');
       const combined = `${author}\n${body || ''}`;
-      for (const p of CLAUDE_ATTRIBUTION_PATTERNS) {
+      for (const p of patterns) {
         if (p.regex.test(combined)) {
           commitIssues.push({
             sha: sha.trim(),
@@ -285,10 +327,34 @@ export function checkPr(options: CheckPrOptions): CheckPrResult {
 
   const prText = `${options.prTitle || ''}\n${options.prBody || ''}`;
   if (prText.trim()) {
-    for (const p of CLAUDE_ATTRIBUTION_PATTERNS) {
+    for (const p of patterns) {
       if (p.regex.test(prText)) {
         bodyIssues.push(`PR title/description contains ${p.label}`);
       }
+    }
+  }
+
+  const shouldBlockMcp = Boolean(options.blockMcpConfig ?? rc.blockMcpConfig);
+  if (shouldBlockMcp) {
+    try {
+      const diffArgs = options.baseRef
+        ? ['diff', '--name-only', `${options.baseRef}..${options.headRef || 'HEAD'}`]
+        : ['ls-files'];
+      const files = execFileSync('git', diffArgs, {
+        cwd: rootDir,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      })
+        .split(/\r?\n/)
+        .filter(Boolean);
+
+      for (const f of files) {
+        if (/(^|\/)\.mcp\.json$|(^|\/)\.claude\/settings\.local\.json$/i.test(f)) {
+          fileIssues.push(`Blocked agent config file detected: ${f}`);
+        }
+      }
+    } catch {
+      // ignore
     }
   }
 
@@ -311,12 +377,14 @@ export function checkPr(options: CheckPrOptions): CheckPrResult {
   const passed =
     commitIssues.length === 0 &&
     bodyIssues.length === 0 &&
+    fileIssues.length === 0 &&
     missingShieldLayers.length === 0;
 
   return {
     passed,
     commitIssues,
     bodyIssues,
+    fileIssues,
     missingShieldLayers,
   };
 }

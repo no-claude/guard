@@ -4,6 +4,15 @@ export type CrawlerScope = 'all' | 'training-only';
 
 export type CiGuardMode = 'block' | 'warn' | 'off';
 
+export type IpBlockFormat =
+  | 'nginx'
+  | 'cloudflare'
+  | 'caddy'
+  | 'apache'
+  | 'iptables'
+  | 'plain'
+  | 'json';
+
 export type DetectedEcosystem =
   | 'node'
   | 'rust'
@@ -11,12 +20,14 @@ export type DetectedEcosystem =
   | 'composer'
   | 'go'
   | 'ruby'
+  | 'huggingface'
   | 'docs-web';
 
 export interface WebTarget {
   framework: string;
   robotsPath: string;
   wellKnownDir: string;
+  staticRootDir: string;
 }
 
 export interface ContributorInfo {
@@ -49,12 +60,31 @@ export interface RelicenseRisk {
 export interface ActiveProtectionLayers {
   mitncLicense: boolean;
   claudeSettings: boolean;
+  claudeIgnore: boolean;
   claudeMd: boolean;
   robotsTxt: boolean;
   tdmRep: boolean;
+  llmsTxt: boolean;
+  contributingMd: boolean;
   edgeConfigs: boolean;
   githubAction: boolean;
   readmeBadge: boolean;
+  customConfig: boolean;
+}
+
+export interface NoClaudeConfig {
+  mode?: ProtectionMode;
+  crawlerScope?: CrawlerScope;
+  ciGuard?: CiGuardMode;
+  claudeIgnore?: boolean;
+  contributing?: boolean;
+  llmsTxt?: boolean;
+  edgeSnippets?: boolean;
+  readmeBadge?: boolean;
+  /** Additional regex patterns (case-insensitive) to flag in check-pr & GitHub Action */
+  extraPatterns?: string[];
+  /** When true, check-pr flags PRs that introduce .mcp.json or .claude/settings.local.json */
+  blockMcpConfig?: boolean;
 }
 
 export interface RepoAuditReport {
@@ -68,6 +98,7 @@ export interface RepoAuditReport {
   hasMultipleHumanContributors: boolean;
   relicenseRisks: RelicenseRisk[];
   activeLayers: ActiveProtectionLayers;
+  config: NoClaudeConfig | null;
 }
 
 export interface ApplyOptions {
@@ -77,8 +108,11 @@ export interface ApplyOptions {
   year?: string;
   crawlerScope?: CrawlerScope;
   claudeCodeBlock?: boolean;
+  claudeIgnore?: boolean;
   robotsBlock?: boolean;
   tdmRep?: boolean;
+  llmsTxt?: boolean;
+  contributing?: boolean;
   edgeSnippets?: boolean;
   ciGuard?: CiGuardMode;
   readmeBadge?: boolean;
@@ -112,5 +146,6 @@ export interface CheckPrResult {
   passed: boolean;
   commitIssues: CommitCheckIssue[];
   bodyIssues: string[];
+  fileIssues: string[];
   missingShieldLayers: string[];
 }

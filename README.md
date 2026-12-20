@@ -1,48 +1,58 @@
-# no-claude
+# no-claude / guard
 
 <!-- no-claude-badge:start -->
 [![Anthropic Claude: Opted Out](https://img.shields.io/badge/Anthropic_Claude-Opted_Out-dc2626.svg)](./CLAUDE.md)
 <!-- no-claude-badge:end -->
+[![npm version](https://img.shields.io/npm/v/no-anthropic?color=dc2626&label=npm%20no-anthropic)](https://www.npmjs.com/package/no-anthropic)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-16a34a.svg)](./package.json)
-[![Node >= 18](https://img.shields.io/badge/node-%3E%3D18-334155.svg)](./package.json)
-[![License: MIT](https://img.shields.io/badge/Tool_License-MIT-2563eb.svg)](./LICENSE)
+[![GitHub Marketplace](https://img.shields.io/badge/Marketplace-no--claude%2Fguard%40v1-2563eb.svg)](https://github.com/marketplace/actions/no-claude-repository-guard)
+[![License: MIT](https://img.shields.io/badge/Tool_License-MIT-334155.svg)](./LICENSE)
 
 [English](./README.md) | [简体中文](./README.zh-CN.md)
 
-**One-command CLI & GitHub Action to opt your open-source projects out of Anthropic's crawlers, training pipelines, and Claude Code agents — with built-in OSI/GPL & multi-contributor legal guardrails.**
+**One-command, zero-dependency CLI, Shell script, Web generator & GitHub Action to opt your open-source projects, monorepos, docs sites, and Hugging Face cards out of Anthropic crawlers & Claude Code — with built-in OSI/GPL & multi-contributor legal guardrails.**
 
-Following Anthropic's December 2026 policy blocking external researchers and open-source developers from conducting LLM pretraining R&D on frontier Claude models while exempting Anthropic's internal labs, thousands of maintainers joined `#DeClaude` and adopted the [`MIT + NO CLAUDE` (`MITNC-1.0`)](https://github.com/the-shop/mitnc) license.
+![npx no-anthropic CLI demo](https://raw.githubusercontent.com/no-claude/guard/main/assets/terminal-demo.svg)
 
-However, manually downloading a `LICENSE` file has two real problems:
-1. **Incomplete technical coverage:** Changing `LICENSE` alone does not configure `robots.txt` for docs sites, EU TDM machine-readable reservations (`tdmrep.json`), `.claude/settings.json` hard-blocks, ecosystem manifests (`package.json`, `Cargo.toml`, `pyproject.toml`), or PR checks.
-2. **Hidden legal & OSI pitfalls:** Switching an existing multi-contributor or GPL project to `MITNC-1.0` without a CLA can violate contributor copyrights, break GPL compatibility, or trip enterprise license scanners.
+Following Anthropic's December 2026 policy restricting external researchers and open-source developers from conducting LLM pretraining R&D on frontier Claude models while exempting Anthropic's internal labs, maintainers launched `#DeClaude` and the [`MIT + NO CLAUDE` (`MITNC-1.0`)](https://github.com/the-shop/mitnc) license.
 
-**`no-claude` solves both** in a **zero-dependency** (`0` runtime npm dependencies) CLI and GitHub Action.
+Manually pasting a `LICENSE` file leaves two major gaps:
+1. **Incomplete technical protection:** It does not configure `robots.txt`, EU TDM reservations (`tdmrep.json`), real network-layer IP blocks, Claude Code `exit 2` hooks & `.claudeignore`, monorepo workspace manifests, Hugging Face card frontmatter, or CI PR checks.
+2. **Hidden legal & OSI pitfalls:** Switching a multi-contributor or GPL repository to `MITNC-1.0` without a CLA can violate contributor copyrights, break GPL compatibility, or fail enterprise dependency scanners.
+
+**`no-claude/guard`** (`npx no-anthropic`) solves both with **0 runtime dependencies** (`43 kB`).
 
 ---
 
 ## Quick Start
 
-Run interactively inside any project (auto-detects your stack, web framework, license, and git contributors):
-
+### 1. Node.js / Universal CLI (`0` dependencies)
 ```bash
+# Interactive wizard (auto-detects monorepos, Hugging Face cards, web frameworks, license & git contributors)
 npx no-anthropic
-```
 
-### One-Shot Non-Interactive Commands
-
-```bash
-# Soft Mode (Recommended): Keep your true OSI license (MIT/Apache/GPL) untouched,
+# Soft Mode (Recommended): Preserve MIT/Apache/GPL open-source license untouched,
 # while blocking Anthropic crawlers, EU TDM, Claude Code, and Claude-authored PRs
-npx no-anthropic --mode soft --edge -y
+npx no-anthropic --mode soft --edge --contributing -y
 
-# Strict Mode: Switch LICENSE + package manifests (npm/Cargo/Python/Composer) to MITNC-1.0
-# + apply all technical blocks (automatically runs contributor & GPL pre-flight safety checks!)
+# Strict Mode: Switch LICENSE, monorepo manifests, & Hugging Face cards to MITNC-1.0 + full block
 npx no-anthropic --mode strict --author "Your Name" -y
 
-# Multi-Repo Batch Mode: Interactively select from your GitHub repos & open PRs in bulk!
+# Network-Layer IP Blocking: Fetch live CIDRs from https://claude.com/crawling/bots.json
+npx no-anthropic sync-ips --format nginx        # or: cloudflare | caddy | apache | iptables | json
+
+# Bulk-Protect All Your GitHub Repos via Automated (Idempotent) PRs
 npx no-anthropic batch
 ```
+
+### 2. Zero-Node Pure Shell One-Liner (For Python / Rust / Go / ML Researchers)
+No Node.js installed? Run the auditable POSIX shell shield directly (includes multi-contributor & GPL pre-flight safety checks):
+```bash
+curl -fsSL https://raw.githubusercontent.com/no-claude/guard/main/scripts/no-claude.sh | sh -s -- --mode soft
+```
+
+### 3. Zero-Install Web Generator & Browser Batch PR App
+Open [`docs/index.html`](./docs/index.html) (or deploy via GitHub Pages) to generate a ready-to-unzip `.zip` shield bundle, fetch live Anthropic CIDR blocklists, or open bulk PRs across your repositories directly from your browser with zero CLI install.
 
 ---
 
@@ -51,75 +61,47 @@ npx no-anthropic batch
 | Feature / Property | **Soft Mode** (`--mode soft`) | **Strict Mode** (`--mode strict`) |
 | :--- | :--- | :--- |
 | **Existing License (`MIT`, `Apache-2.0`, `GPL`)** | **Preserved 100% untouched** | Replaced with **`MITNC-1.0`** (`MIT + NO CLAUDE`) |
-| **OSI Open-Source & GPL Compatibility** | **Yes** (100% OSI & enterprise friendly) | **No** (`Source-Available`; incompatible with GPL) |
-| **Safe for Multi-Contributor Repos (No CLA)** | **Yes** | Blocked by pre-flight check unless `--force-relicense` |
-| **Claude Code Hard Block (`.claude/settings.json`)** | Yes (`permissions.deny` + `exit 2` hooks) | Yes (`permissions.deny` + `exit 2` hooks) |
-| **Agent Halt Directive (`CLAUDE.md`)** | Yes (non-destructive managed block) | Yes (non-destructive managed block) |
-| **Web & Docs `robots.txt` Block** | Yes (auto-detects Next/VitePress/Docusaurus/Astro/etc.) | Yes |
-| **EU Directive 2019/790 TDM Opt-Out (`tdmrep.json`)** | Yes (`.well-known/tdmrep.json`) | Yes (`.well-known/tdmrep.json` + Section 2 clause) |
-| **Manifest Updates (`package.json` / `Cargo.toml` / `pyproject.toml`)** | Untouched | Auto-updated per ecosystem spec |
-| **GitHub Action PR & Integrity Guard** | Yes (`block` / `warn` / `off`) | Yes (`block` / `warn` / `off`) |
-| **Edge WAF Rules (Cloudflare / Nginx / Apache / Vercel)** | Optional (`--edge`) | Optional (`--edge`) |
+| **OSI Open-Source & GPL Compatibility** | **Yes** (100% OSI & enterprise safe) | **No** (`Source-Available`; incompatible with GPL) |
+| **Safe for Multi-Contributor Repos (No CLA)** | **Yes** | Blocked by pre-flight audit unless `--force-relicense` |
+| **Claude Code Hard Block (`.claude/settings.json` + `.claudeignore` + `CLAUDE.md`)** | Yes (`permissions.deny` + cross-platform `exit 2` hooks) | Yes |
+| **Web/Docs `robots.txt` + EU TDM (`tdmrep.json`) + `llms.txt`** | Yes (VitePress, Docusaurus, Next, Nuxt, Astro, Hugo, MkDocs) | Yes |
+| **Monorepo & Hugging Face Manifests** | Untouched | Auto-updates npm/pnpm/Cargo workspaces, PEP 639 Python & HF YAML frontmatter |
+| **GitHub Action PR Guard & `CONTRIBUTING.md`** | Yes (`block` / `warn` / `off`, `.no-clauderc.json`) | Yes |
+| **Live Official IP Blocks (`sync-ips`) & Edge WAF** | Yes (Nginx, Cloudflare, Caddy, Apache, iptables) | Yes |
 
 ---
 
-## What `no-claude` Configures
+## Key Capabilities
 
-### 1. Pre-Flight Contributor & GPL Legal Audit (`no-claude audit`)
-Before touching `LICENSE` in `strict` mode, `no-claude` inspects `git shortlog -sne HEAD` (automatically filtering bots like `dependabot[bot]` and deduplicating same-author GitHub `noreply` emails) and parses your existing license:
-- **Multi-Contributor Guard:** If external human contributors exist without a CLA, you cannot legally relicense their historical commits unilaterally. `no-claude` warns you immediately and recommends **Soft Mode**.
-- **GPL Family Guard:** `GPL` / `AGPL` / `LGPL` prohibit adding entity-specific restrictions ("further restrictions"). `no-claude` prevents accidental GPL breakage.
+### 1. Pre-Flight Legal, Contributor & GPL Audit (`npx no-anthropic audit`)
+Before touching `LICENSE` in `strict` mode, `no-anthropic` inspects `git shortlog -sne HEAD` (filtering bots like `dependabot[bot]` and merging same-author GitHub `users.noreply.github.com` emails) and detects GPL/AGPL/LGPL terms:
+- Blocks accidental relicensing of multi-contributor repos lacking a CLA.
+- Blocks accidental addition of entity restrictions onto GPL-family repos.
+- In `batch` mode across dozens of repos, **automatically downgrades risky repos to Soft Mode** instead of breaking their licenses!
 
-### 2. Claude Code Hard Block (`.claude/settings.json` + `CLAUDE.md`)
-Instructing an LLM via `CLAUDE.md` alone is advisory. `no-claude` pairs `CLAUDE.md` with declarative enforcement in `.claude/settings.json`:
-- Locks down `permissions.deny` (`Read(**)`, `Edit(**)`, `Bash`, `WebFetch`, `Glob`, `Grep` — avoiding deprecated `Write(...)` rules that trigger schema warnings).
-- Installs cross-platform (`POSIX /bin/sh` + `Windows cmd.exe`) `UserPromptSubmit` and `PreToolUse` hooks that return **`exit 2`** and emit a halt message to `stderr`, forcing compliant Claude Code sessions to abort tool execution immediately.
+### 2. Multi-Layer Claude Code Hard Block
+- **`.claude/settings.json`**: Locks down `permissions.deny` (`Read(**)`, `Edit(**)`, `Bash`, `WebFetch`, `Glob`, `Grep`) and installs cross-platform (`POSIX /bin/sh` + `Windows cmd.exe`) `UserPromptSubmit` & `PreToolUse` hooks returning **`exit 2`** on `stderr`.
+- **`.claudeignore`**: Excludes repository files from workspace context indexing while leaving `CLAUDE.md` and `LICENSE` visible.
+- **`CLAUDE.md` & `CONTRIBUTING.md`**: Non-destructive managed markers (`<!-- no-claude:start -->`) cleanly revertible via `npx no-anthropic revert`.
 
-### 3. Framework-Aware Crawler & EU TDM Blocking
-Auto-detects static asset directories across **VitePress**, **Docusaurus**, **Next.js**, **Nuxt**, **Astro**, **Vite**, **SvelteKit**, **Hugo**, **MkDocs**, and plain repositories:
-- Appends a managed `robots.txt` block disabling `ClaudeBot`, `Claude-SearchBot`, `Claude-User`, `Claude-Web`, and `anthropic-ai` (or pass `--crawlers training-only` to block `ClaudeBot` training while keeping `Claude-SearchBot` / `Claude-User` citations open).
-- Writes `.well-known/tdmrep.json` (`"tdm-reservation": 1`) pursuant to the W3C TDM Reservation Protocol and **Article 4(3) of EU Directive 2019/790**.
-- With `--edge`, generates `.no-claude/edge-blocking-rules.md` containing copy-paste **Cloudflare WAF expressions**, **Nginx**, **Apache `.htaccess`**, and **Next.js/Vercel Edge Middleware** HTTP `403` blocks.
+### 3. Polyglot Monorepo & Hugging Face Card Support
+- **Node/pnpm Workspaces**: Updates root `package.json` + all `workspaces` / `pnpm-workspace.yaml` subpackages to `"license": "SEE LICENSE IN LICENSE"`.
+- **Rust Cargo Workspaces**: Replaces `license` with `license-file = "LICENSE"` in `[package]` / `[workspace.package]` AND automatically updates member crates from `license.workspace = true` to `license-file.workspace = true` so Cargo never errors.
+- **Python (`pyproject.toml`, PEP 639)**: Sets `license = "LicenseRef-MITNC-1.0"` and `license-files = ["LICENSE"]`.
+- **Hugging Face Model & Dataset Cards**: Updates `README.md` YAML frontmatter (`license: other`, `license_name: mitnc-1.0`, `license_link: LICENSE`) while placing Markdown badges strictly **after** closing `---` so YAML frontmatter is never corrupted.
 
-### 4. Polyglot Manifest Updates (in `strict` mode)
-Because `MITNC-1.0` is not in the core SPDX license list, naive SPDX strings break package managers. `no-claude` applies the exact valid format per ecosystem:
-- **`package.json` (npm/Node):** `"license": "SEE LICENSE IN LICENSE"`
-- **`Cargo.toml` (Rust):** `license-file = "LICENSE"` (automatically removes mutually exclusive `license = "..."` inside `[package]` so `cargo publish` / `cargo build` never errors)
-- **`pyproject.toml` (Python, PEP 639):** `license = "LicenseRef-MITNC-1.0"` and `license-files = ["LICENSE"]`
-- **`composer.json` (PHP):** `"license": "LicenseRef-MITNC-1.0"`
-
-### 5. GitHub Multi-Repo Batch PRs (`no-claude batch`)
-Have 30+ repositories on GitHub? Authenticate via GitHub CLI (`gh auth login`) or `GITHUB_TOKEN` and run:
+### 4. Real Network-Layer IP Blocking (`npx no-anthropic sync-ips`)
+Anthropic publishes its official crawler IP ranges at `https://claude.com/crawling/bots.json`. Sync live CIDRs directly into production configs:
 
 ```bash
-# Interactive multi-select picker across all your repositories:
-npx no-anthropic batch
-
-# Preview across an organization without opening PRs:
-npx no-anthropic batch --org my-org --mode strict --dry-run
+npx no-anthropic sync-ips --format nginx --out /etc/nginx/conf.d/block-anthropic.conf
+npx no-anthropic sync-ips --format cloudflare
+npx no-anthropic sync-ips --format caddy
+npx no-anthropic sync-ips --format iptables
 ```
 
-- **Zero Token Leakage:** Passes credentials via ephemeral HTTP `Authorization` headers (`http.extraheader`) — tokens are never written to `.git/config` or remote URLs.
-- **Smart Auto-Downgrade:** If you run `batch --mode strict` across 25 repos and 4 of them have external contributors or GPL licenses, `no-claude` automatically downgrades those 4 PRs to **Soft Mode** (preserving their existing licenses) and documents why in the PR description!
-
----
-
-## CLI Commands Reference
-
-```bash
-npx no-anthropic                     # Interactive setup wizard in current directory
-npx no-anthropic audit               # Run legal, contributor, and crawler readiness audit (--json supported)
-npx no-anthropic status              # Inspect which of the 8 protection layers are active
-npx no-anthropic check-pr            # Scan commits & PR metadata for Claude attribution trailers
-npx no-anthropic batch               # Bulk-protect multiple GitHub repositories via automated PRs
-npx no-anthropic revert              # Cleanly remove managed no-claude blocks without losing existing configs
-```
-
----
-
-## Using as a Reusable GitHub Action
-
-In addition to the standalone `.github/workflows/no-claude.yml` generated by the CLI, you can use this repository directly as a composite GitHub Action:
+### 5. Reusable GitHub Marketplace Action & `.no-clauderc.json`
+Drop directly into any workflow via [GitHub Marketplace](https://github.com/marketplace/actions/no-claude-repository-guard):
 
 ```yaml
 name: No-Claude PR Check
@@ -134,23 +116,31 @@ jobs:
           fetch-depth: 0
       - uses: no-claude/guard@v1
         with:
-          mode: block            # 'block' (fail check) or 'warn' (annotate only)
+          mode: block            # 'block' (fail CI) or 'warn' (annotate only)
           require-shield: 'true' # ensure .claude/settings.json & CLAUDE.md remain intact
-          require-mitnc: 'false' # set 'true' if your repo uses MITNC-1.0
+          require-mitnc: 'false' # set 'true' if your repo uses Strict Mode (MITNC-1.0)
+          block-mcp: 'true'      # optionally block PRs adding .mcp.json or local Claude settings
+```
+
+Optional **`.no-clauderc.json`** in your repo root lets you configure custom regex patterns and defaults:
+```json
+{
+  "mode": "soft",
+  "blockMcpConfig": true,
+  "extraPatterns": ["Claude-Opus", "Anthropic-AI-Agent"]
+}
 ```
 
 ---
 
 ## Honest Technical & Legal Boundaries
 
-We believe developer tools earn trust through transparency rather than hype:
-
-1. **Client-Side Agent Configs Are Locks for Honest Locks (`防君子不防小人`):** `.claude/settings.json` and `CLAUDE.md` effectively halt default Claude Code sessions, accidental contributor usage, and automated workflows, but anyone who clones a public repo locally can delete `.claude/` on their disk.
-2. **Robots.txt vs. Edge WAF:** Anthropic states that `ClaudeBot`, `Claude-SearchBot`, and `Claude-User` honor `robots.txt`. For public documentation or self-hosted Git forges where hard enforcement matters, pair `robots.txt` with the generated Cloudflare WAF / Nginx HTTP `403` rules (`--edge`) and Anthropic's published IP list (`https://claude.com/crawling/bots.json`).
-3. **OSI Definition & License Choice:** Because `MITNC-1.0` discriminates against a named entity, it is **Source-Available**, not OSI-approved Open Source. That is why **`no-claude` itself is MIT-licensed** (dogfooding **Soft Mode**) and why **Soft Mode** is the default recommendation for collaborative open-source libraries.
+1. **Client-Side Configs Are Locks for Honest Users:** `.claude/settings.json`, `.claudeignore`, and `CLAUDE.md` stop default Claude Code sessions and accidental contributor use, but anyone cloning a public repo locally can delete `.claude/`.
+2. **Hard Network Enforcement Requires Edge/IP Rules:** `robots.txt` relies on crawler compliance. For self-hosted sites/docs, pair `robots.txt` with `npx no-anthropic sync-ips` (IP-level HTTP `403` / firewall `DROP`).
+3. **OSI Open-Source Definition:** `MITNC-1.0` excludes a specific company, making it **Source-Available** rather than OSI Open Source. That is why **`no-claude/guard` itself is MIT-licensed** (dogfooding **Soft Mode**) and why **Soft Mode** is recommended for collaborative libraries.
 
 ---
 
 ## License
 
-This tool (`no-claude`) is released under the [MIT License](./LICENSE) so it can be run freely inside any open-source, copyleft (GPL), or enterprise CI pipeline without license-scanner friction.
+`no-claude/guard` (`no-anthropic`) is released under the [MIT License](./LICENSE) so any open-source, copyleft (GPL), or enterprise CI pipeline can run it without license-scanner friction.
