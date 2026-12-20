@@ -1,0 +1,63 @@
+{
+  "name": "no-claude",
+  "version": "1.0.0",
+  "description": "All-in-one open-source CLI & GitHub Action to block Anthropic Claude crawlers, Claude Code agents, and optionally adopt the MITNC-1.0 (MIT + NO CLAUDE) license with OSI/contributor safety checks.",
+  "keywords": [
+    "no-claude",
+    "declaude",
+    "mitnc",
+    "MITNC-1.0",
+    "anthropic",
+    "claude",
+    "claude-code",
+    "claudebot",
+    "robots-txt",
+    "tdm",
+    "ai-crawler",
+    "license",
+    "github-action"
+  ],
+  "type": "module",
+  "bin": {
+    "no-claude": "./dist/cli.js",
+    "declaude-shield": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist/*.js",
+    "dist/*.d.ts",
+    "action.yml",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "test": "tsc && node --test dist/test/*.test.js",
+    "prepublishOnly": "npm test"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "author": "aya71404",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aya71404/no-claude.git"
+  },
+  "homepage": "https://github.com/aya71404/no-claude#readme",
+  "bugs": {
+    "url": "https://github.com/aya71404/no-claude/issues"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2"
+  }
+}
